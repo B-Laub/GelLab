@@ -1,0 +1,3292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GelLab - Gel Image Analysis</title>
+<style>
+/* ===== RESET & BASE ===== */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size: 13px; background: #d4d0c8; color: #222; overflow: hidden; }
+
+/* ===== LAYOUT ===== */
+#app { display: flex; flex-direction: column; height: 100vh; }
+
+/* Top menu bar */
+#menubar { display: flex; background: linear-gradient(180deg, #f0f0f0 0%, #d4d0c8 100%); border-bottom: 1px solid #808080; padding: 2px 4px; gap: 2px; }
+#menubar button { background: none; border: 1px solid transparent; padding: 2px 8px; font-size: 12px; cursor: pointer; border-radius: 2px; }
+#menubar button:hover { background: #b8d4f0; border-color: #3c7fb1; }
+
+/* Toolbar */
+#toolbar { display: flex; background: linear-gradient(180deg, #ece9d8 0%, #d4d0c8 100%); border-bottom: 1px solid #808080; padding: 3px 6px; gap: 4px; flex-wrap: wrap; align-items: center; }
+.toolbar-group { display: flex; gap: 2px; padding: 0 6px; border-right: 1px solid #a0a0a0; align-items: center; }
+.toolbar-group:last-child { border-right: none; }
+.tool-btn { background: linear-gradient(180deg, #f6f3eb 0%, #ded8c6 100%); border: 1px solid #a0a0a0; padding: 4px 10px; font-size: 11px; cursor: pointer; border-radius: 2px; white-space: nowrap; }
+.tool-btn:hover { background: linear-gradient(180deg, #c8e0f8 0%, #a8c8e8 100%); border-color: #3c7fb1; }
+.tool-btn.active { background: linear-gradient(180deg, #a8c8e8 0%, #88b0d8 100%); border-color: #3c7fb1; box-shadow: inset 0 1px 2px rgba(0,0,0,0.2); }
+
+/* Main area */
+#main { display: flex; flex: 1; overflow: hidden; }
+
+/* Left sidebar / toolbox */
+#sidebar { width: 180px; min-width: 180px; background: #ece9d8; border-right: 1px solid #808080; display: flex; flex-direction: column; overflow-y: auto; }
+#sidebar h3 { background: linear-gradient(90deg, #0a246a, #3a6ea5); color: white; padding: 4px 8px; font-size: 12px; font-weight: bold; margin: 0; }
+.sidebar-section { padding: 6px 8px; border-bottom: 1px solid #c0c0c0; }
+.sidebar-section label { display: block; font-size: 11px; margin-bottom: 3px; font-weight: bold; }
+.sidebar-section select, .sidebar-section input[type="number"], .sidebar-section input[type="range"] { width: 100%; font-size: 11px; padding: 2px; }
+.sidebar-btn { display: block; width: 100%; background: linear-gradient(180deg, #f6f3eb 0%, #ded8c6 100%); border: 1px solid #a0a0a0; padding: 4px 8px; font-size: 11px; cursor: pointer; margin-bottom: 3px; border-radius: 2px; text-align: center; }
+.sidebar-btn:hover { background: linear-gradient(180deg, #c8e0f8 0%, #a8c8e8 100%); border-color: #3c7fb1; }
+
+/* Canvas workspace */
+#workspace { flex: 1; background: #808080; position: relative; overflow: auto; display: flex; align-items: center; justify-content: center; }
+#canvas-container { position: relative; display: inline-block; box-shadow: 2px 2px 8px rgba(0,0,0,0.4); }
+#gelCanvas { display: block; cursor: crosshair; }
+#overlayCanvas { position: absolute; top: 0; left: 0; pointer-events: none; }
+#interactionCanvas { position: absolute; top: 0; left: 0; cursor: crosshair; }
+
+/* Right panel (lane profile, analysis) */
+#rightPanel { width: 0; background: #f0f0f0; border-left: 1px solid #808080; overflow: hidden; transition: width 0.2s; display: flex; flex-direction: column; }
+#rightPanel.open     { width: 480px; }
+#rightPanel.maximized{ width: calc(100vw - 152px) !important; }
+#rightPanel.minimized{ width: 26px !important; overflow: hidden; }
+#rightPanel.minimized .panel-body { display: none; }
+#rightPanel.minimized #profileControls { display: none; }
+#rightPanel.minimized #profileBgControls { display: none; }
+#rightPanel h3 { background: linear-gradient(90deg, #0a246a, #3a6ea5); color: white; padding: 4px 6px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; flex-shrink:0; gap:2px; }
+#rightPanel h3 button { background: none; border: none; color: white; cursor: pointer; font-size: 13px; padding: 0 3px; line-height:1; }
+#rightPanel h3 button:hover { background: rgba(255,255,255,0.2); border-radius: 3px; }
+#rightPanel.minimized h3 { writing-mode: vertical-rl; text-orientation: mixed; height: 100%; flex-direction: column; padding: 6px 3px; cursor: pointer; }
+#rightPanel.minimized h3 #panelTitleRight { transform: rotate(180deg); white-space: nowrap; font-size:11px; }
+#rightPanel.minimized h3 .panel-winctrls { flex-direction: column; }
+#profileCanvas { display:block; width: 100%; background: white; }
+#profileStripCanvas { display:block; width:100%; height:50px; }
+
+/* Custom blue-fill range slider — matches Image Lab style */
+input[type=range].bg-slider {
+  -webkit-appearance: none; appearance: none;
+  height: 10px; border-radius: 2px; outline: none; cursor: pointer;
+  background: linear-gradient(to right, #3a7fc1 0%, #3a7fc1 0%, #c8c8c8 0%, #c8c8c8 100%);
+  border: 1px solid #999; box-shadow: inset 0 1px 2px rgba(0,0,0,0.15);
+}
+input[type=range].bg-slider::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 10px; height: 18px; background: #3a7fc1;
+  border: 1px solid #1d5fa8; border-radius: 2px; cursor: grab;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+}
+input[type=range].bg-slider::-moz-range-thumb {
+  width: 10px; height: 18px; background: #3a7fc1;
+  border: 1px solid #1d5fa8; border-radius: 2px; cursor: grab;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+}
+#profileControls { padding: 4px 8px; background: #ece9d8; border-bottom: 1px solid #c0c0c0; display: flex; gap: 6px; align-items: center; font-size: 11px; flex-wrap: wrap; flex-shrink:0; }
+#profileControls label { display: flex; align-items: center; gap: 3px; }
+#profileBgControls { flex-shrink:0; }
+
+/* Bottom panel (analysis table) */
+#bottomPanel { height: 0; background: #f0f0f0; border-top: 1px solid #808080; overflow: hidden; transition: height 0.2s; flex-shrink:0; }
+#bottomPanel.open     { height: 220px; }
+#bottomPanel.maximized{ height: calc(100vh - 58px) !important; }
+#bottomPanel.minimized{ height: 26px !important; overflow: hidden; }
+#bottomPanel h3 { background: linear-gradient(90deg, #0a246a, #3a6ea5); color: white; padding: 4px 6px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap:2px; flex-shrink:0; }
+#bottomPanel h3 button { background: none; border: none; color: white; cursor: pointer; font-size: 13px; padding: 0 3px; line-height:1; }
+#bottomPanel h3 button:hover { background: rgba(255,255,255,0.2); border-radius:3px; }
+#analysisTableContainer { overflow: auto; height: calc(100% - 26px); }
+#analysisTable { width: 100%; border-collapse: collapse; font-size: 11px; }
+#analysisTable th { background: #c8d8e8; border: 1px solid #a0a0a0; padding: 3px 6px; position: sticky; top: 0; white-space: nowrap; }
+#analysisTable td { border: 1px solid #c0c0c0; padding: 2px 6px; text-align: right; white-space: nowrap; }
+#analysisTable tr:nth-child(even) { background: #f0f4f8; }
+#analysisTable tr:hover { background: #d0e0f0; }
+.lane-tab { display: inline-block; padding: 3px 12px; background: #d4d0c8; border: 1px solid #a0a0a0; border-bottom: none; cursor: pointer; font-size: 11px; margin-right: 1px; border-radius: 3px 3px 0 0; }
+.lane-tab.active { background: #f0f0f0; font-weight: bold; }
+#laneTabs { padding: 2px 4px 0; background: #ece9d8; border-bottom: 1px solid #a0a0a0; }
+
+/* Status bar */
+#statusbar { display: flex; background: #ece9d8; border-top: 1px solid #808080; padding: 2px 8px; font-size: 11px; gap: 16px; }
+#statusbar span { padding: 0 8px; border-right: 1px solid #a0a0a0; }
+#statusbar span:last-child { border-right: none; }
+
+/* Upload overlay */
+#uploadOverlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(128,128,128,0.9); z-index: 100; }
+#uploadOverlay.hidden { display: none; }
+#uploadBox { background: white; border: 2px dashed #3c7fb1; border-radius: 8px; padding: 40px 60px; text-align: center; cursor: pointer; }
+#uploadBox:hover { border-color: #0a246a; background: #f0f8ff; }
+#uploadBox h2 { color: #0a246a; margin-bottom: 10px; }
+#uploadBox p { color: #666; font-size: 12px; }
+#fileInput { display: none; }
+
+/* Modal dialogs */
+.modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.4); z-index: 1000; display: flex; align-items: center; justify-content: center; }
+.modal-overlay.hidden { display: none; }
+.modal { background: #ece9d8; border: 2px solid #0a246a; border-radius: 4px; min-width: 320px; max-width: 500px; box-shadow: 4px 4px 12px rgba(0,0,0,0.4); }
+.modal-title { background: linear-gradient(90deg, #0a246a, #3a6ea5); color: white; padding: 6px 10px; font-size: 12px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; }
+.modal-title button { background: none; border: none; color: white; cursor: pointer; font-size: 16px; }
+.modal-body { padding: 12px; }
+.modal-body label { display: block; font-size: 11px; margin-bottom: 2px; font-weight: bold; }
+.modal-body select, .modal-body input { width: 100%; padding: 3px; font-size: 11px; margin-bottom: 8px; }
+.modal-body .radio-group { margin-bottom: 8px; }
+.modal-body .radio-group label { font-weight: normal; display: flex; align-items: center; gap: 4px; margin-bottom: 2px; }
+.modal-footer { padding: 8px 12px; text-align: right; border-top: 1px solid #c0c0c0; }
+.modal-footer button { padding: 4px 20px; margin-left: 6px; }
+
+/* Image adjustments */
+.adj-row { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+.adj-row label { width: 60px; font-size: 10px; }
+.adj-row input[type="range"] { flex: 1; }
+.adj-row span { width: 30px; font-size: 10px; text-align: right; }
+
+/* Scrollbar styling */
+::-webkit-scrollbar { width: 14px; height: 14px; }
+::-webkit-scrollbar-track { background: #ece9d8; }
+::-webkit-scrollbar-thumb { background: #c0c0c0; border: 1px solid #808080; }
+::-webkit-scrollbar-thumb:hover { background: #a0a0a0; }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- Menu Bar -->
+  <div id="menubar">
+    <button onclick="document.getElementById('fileInput').click()">File</button>
+    <button onclick="undoAction()">Edit</button>
+    <button onclick="toggleView('adjustments')">View</button>
+    <button onclick="showHelp()">Help</button>
+  </div>
+
+  <!-- Toolbar -->
+  <div id="toolbar">
+    <div class="toolbar-group">
+      <button class="tool-btn" onclick="document.getElementById('fileInput').click()" title="Open Image">Open</button>
+      <button class="tool-btn" onclick="saveProject()" title="Save">Save</button>
+      <button class="tool-btn" onclick="exportCSV()" title="Export CSV">Export CSV</button>
+    </div>
+    <div class="toolbar-group">
+      <button class="tool-btn" onclick="undoAction()" title="Undo">Undo</button>
+      <button class="tool-btn" onclick="redoAction()" title="Redo">Redo</button>
+    </div>
+    <div class="toolbar-group">
+      <button class="tool-btn" id="btnLanes" onclick="setMode('lanes')" title="Lane and Bands">Lanes &amp; Bands</button>
+      <button class="tool-btn" id="btnAnalysis" onclick="toggleBottomPanel()" title="Analysis Table">Analysis Table</button>
+      <button class="tool-btn" id="btnProfile" onclick="toggleRightPanel()" title="Lane Profile">Lane Profile</button>
+      <button class="tool-btn" id="btnStdCurve" onclick="showStandardCurve()" title="Standard Curve">Std Curve</button>
+    </div>
+    <div class="toolbar-group">
+      <button class="tool-btn" onclick="zoomIn()">Zoom +</button>
+      <button class="tool-btn" onclick="zoomOut()">Zoom -</button>
+      <button class="tool-btn" onclick="zoomFit()">Fit</button>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <div id="main">
+    <!-- Left Sidebar -->
+    <div id="sidebar">
+      <h3>Analysis Tool Box</h3>
+
+      <!-- Mode selector -->
+      <div class="sidebar-section" id="sectionLaneFinder" style="display:none;">
+        <label>Lane Finder</label>
+        <button class="sidebar-btn" onclick="autoDetectLanes()">Automatic</button>
+        <button class="sidebar-btn" onclick="showManualLaneDialog()">Manual...</button>
+        <hr style="margin:6px 0;border-color:#c0c0c0;">
+        <button class="sidebar-btn" onclick="adjustFrame()">Adjust Frame</button>
+        <button class="sidebar-btn" onclick="resizeFrame()">Resize Frame</button>
+        <button class="sidebar-btn" onclick="addLane()">+ Add Lane</button>
+        <button class="sidebar-btn" onclick="deleteLane()">- Delete Lane</button>
+        <hr style="margin:6px 0;border-color:#c0c0c0;">
+        <label>Lane Width</label>
+        <div style="display:flex;gap:4px;align-items:center;">
+          <input type="number" id="laneWidth" value="30" min="5" max="200" style="width:50px;" onchange="updateLaneWidth(this.value)">
+          <span style="font-size:10px;">px</span>
+          <button class="sidebar-btn" style="width:auto;margin:0;" onclick="updateLaneWidth(document.getElementById('laneWidth').value)">Set</button>
+        </div>
+      </div>
+
+      <div class="sidebar-section" id="sectionBandFinder" style="display:none;">
+        <label>Band Finder</label>
+        <button class="sidebar-btn" onclick="showBandDetectionDialog()">Detect Bands...</button>
+        <hr style="margin:6px 0;border-color:#c0c0c0;">
+        <label>Bands</label>
+        <button class="sidebar-btn" onclick="addBandManual()">+ Add</button>
+        <button class="sidebar-btn" onclick="deleteBand()">- Delete</button>
+        <button class="sidebar-btn" onclick="adjustBands()">Adjust</button>
+      </div>
+
+      <div class="sidebar-section" id="sectionNormalization" style="display:none;">
+        <label>Normalization</label>
+        <label style="font-weight:normal;font-size:10px;">
+          <select id="normMethod" onchange="applyNormalization()">
+            <option value="none">None</option>
+            <option value="total_lane">Total Lane Protein</option>
+            <option value="housekeeping">Housekeeping Band</option>
+            <option value="reference_lane">Reference Lane</option>
+          </select>
+        </label>
+        <div id="normOptions" style="display:none;margin-top:4px;">
+          <label style="font-size:10px;">Reference Lane:</label>
+          <select id="normRefLane" style="font-size:10px;"></select>
+        </div>
+      </div>
+
+      <div class="sidebar-section" id="sectionMW" style="display:none;">
+        <label>MW / Size Standards</label>
+        <label style="font-weight:normal;font-size:10px;">Ladder Type:</label>
+        <select id="ladderType" onchange="onLadderTypeChange()">
+          <option value="">-- Select --</option>
+          <optgroup label="Protein (kDa)">
+            <option value="precision_plus_dual">Precision Plus Dual Color (10-250 kDa)</option>
+            <option value="precision_plus_unstained">Precision Plus Unstained (10-250 kDa)</option>
+            <option value="broad_range">Broad Range (6.5-200 kDa)</option>
+            <option value="pageruler">PageRuler (10-180 kDa)</option>
+            <option value="seeblue_plus2">SeeBlue Plus2 (3-198 kDa)</option>
+          </optgroup>
+          <optgroup label="DNA (bp)">
+            <option value="1kb_neb">1 kb DNA Ladder NEB</option>
+            <option value="100bp_neb">100 bp DNA Ladder NEB</option>
+            <option value="1kb_plus">1 kb Plus DNA Ladder</option>
+            <option value="lambda_hind3">Lambda HindIII</option>
+          </optgroup>
+          <option value="custom">Custom...</option>
+        </select>
+        <label style="font-weight:normal;font-size:10px;margin-top:4px;">Ladder Lane:</label>
+        <select id="ladderLane" onchange="assignLadder()"></select>
+        <button class="sidebar-btn" style="margin-top:4px;" onclick="calibrateMW()">Calibrate</button>
+      </div>
+
+      <div class="sidebar-section" id="sectionImageAdj">
+        <label>Image Adjustments</label>
+        <div class="adj-row">
+          <label>Brightness</label>
+          <input type="range" min="-100" max="100" value="0" id="adjBrightness" oninput="applyImageAdjustments()">
+          <span id="valBrightness">0</span>
+        </div>
+        <div class="adj-row">
+          <label>Contrast</label>
+          <input type="range" min="-100" max="100" value="0" id="adjContrast" oninput="applyImageAdjustments()">
+          <span id="valContrast">0</span>
+        </div>
+        <div class="adj-row">
+          <label>Invert</label>
+          <input type="checkbox" id="adjInvert" onchange="applyImageAdjustments()">
+        </div>
+        <button class="sidebar-btn" onclick="resetAdjustments()">Reset</button>
+      </div>
+
+      <div class="sidebar-section" id="sectionBgSubtraction" style="display:none;">
+        <label>Background Subtraction</label>
+        <select id="bgMethod" onchange="applyBackgroundSubtraction()">
+          <option value="none">None</option>
+          <option value="rolling_ball">Rolling Ball</option>
+          <option value="local_min">Local Minimum</option>
+          <option value="lane_edges">Lane Edge Average</option>
+        </select>
+        <div id="bgOptions" style="margin-top:4px;">
+          <div class="adj-row">
+            <label>Radius</label>
+            <input type="range" min="1" max="100" value="10" id="bgRadius" oninput="applyBackgroundSubtraction()">
+            <span id="valBgRadius">10</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Workspace -->
+    <div id="workspace">
+      <div id="uploadOverlay">
+        <div id="uploadBox" onclick="document.getElementById('fileInput').click()">
+          <h2>GelLab - Gel Image Analysis</h2>
+          <p>Click here or drag & drop a gel image</p>
+          <p style="margin-top:8px;font-size:11px;color:#888;">Supports PNG, JPEG, TIFF</p>
+          <p style="margin-top:4px;font-size:11px;color:#888;">SDS-PAGE | Western Blot | Agarose Gel</p>
+        </div>
+      </div>
+      <input type="file" id="fileInput" accept="image/*,.tif,.tiff" onchange="handleFileUpload(event)">
+      <div id="canvas-container" style="display:none;">
+        <canvas id="gelCanvas"></canvas>
+        <canvas id="overlayCanvas"></canvas>
+        <canvas id="interactionCanvas"></canvas>
+      </div>
+    </div>
+
+    <!-- Right Panel (Lane Profile) -->
+    <div id="rightPanel">
+      <h3 onclick="if(this.parentElement.classList.contains('minimized')) restorePanel('right')">
+        <span id="panelTitleRight">
+          <span id="profileTitle">Lane Profile - Lane 1</span>
+        </span>
+        <span class="panel-winctrls" style="display:flex;gap:1px;align-items:center;">
+          <button title="Minimize" onclick="minimizePanel('right')">&#8211;</button>
+          <button id="btnMaxRight" title="Maximize / Restore" onclick="toggleMaximizePanel('right')">&#9633;</button>
+          <button title="Close" onclick="toggleRightPanel()">&times;</button>
+        </span>
+      </h3>
+      <div id="profileControls">
+        <label><input type="checkbox" id="chkScaleToFit" checked onchange="drawProfile()"> Scale to fit</label>
+        <label><input type="checkbox" id="chkIncludeBg" checked onchange="drawProfile()"> Include Background</label>
+        <label style="margin-left:4px;">Identify by:
+          <select id="identifyBandsBy" onchange="drawProfile()" style="font-size:10px;padding:1px;">
+            <option value="bandno">Band No.</option>
+            <option value="mw">Mol. Wt.</option>
+            <option value="label">Label</option>
+          </select>
+        </label>
+        <button class="tool-btn" style="font-size:10px;padding:2px 6px;" onclick="showBandDetectionDialog()">Detect bands...</button>
+        <button id="btnAddBandProfile" class="tool-btn"
+                style="font-size:10px;padding:2px 6px;background:#4a8;color:#fff;border-color:#386;"
+                onclick="profileAddBandMode()"
+                title="Click on the profile chart to place a new band">+ Add Band</button>
+        <button id="btnDeleteBandProfile" class="tool-btn"
+                style="font-size:10px;padding:2px 6px;"
+                onclick="deleteSelectedBandFromProfile()"
+                title="Delete the currently selected band">&#8722; Delete</button>
+        <label style="margin-left:4px;">Lane:
+          <button onclick="prevProfileLane()" style="padding:0 5px;font-size:12px;">&#8249;</button>
+          <span id="profileLaneNum" style="display:inline-block;min-width:16px;text-align:center;">1</span>
+          <button onclick="nextProfileLane()" style="padding:0 5px;font-size:12px;">&#8250;</button>
+        </label>
+      </div>
+      <div style="position:relative;flex:1;min-height:0;">
+        <canvas id="profileCanvas" style="display:block;width:100%;"></canvas>
+        <!-- Gel strip: full-height lane image below the chart -->
+        <canvas id="profileStripCanvas" style="display:block;width:100%;height:46px;background:#111;cursor:crosshair;" title="Click to add band at this position"></canvas>
+      </div>
+      <!-- Background subtraction — matches Image Lab layout exactly -->
+      <div id="profileBgControls" style="padding:5px 8px;background:#ece9d8;border-top:1px solid #c0c0c0;font-size:11px;flex-shrink:0;">
+        <div style="display:flex;align-items:center;gap:0;flex-wrap:nowrap;">
+          <!-- Label -->
+          <span style="font-weight:bold;white-space:nowrap;margin-right:6px;">Background Subtraction</span>
+          <!-- Add Band shortcut -->
+          <button class="tool-btn" style="font-size:10px;padding:1px 6px;margin-left:auto;white-space:nowrap;"
+                  onclick="profileAddBandMode()" title="Click then click on profile to place a band">+ Add Band</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:5px;margin-top:5px;flex-wrap:nowrap;">
+          <span style="font-size:10px;white-space:nowrap;min-width:28px;">None</span>
+          <!-- Slider: blue-filled track, thumb is the blue square -->
+          <input type="range" id="profileBgSlider" class="bg-slider" min="0" max="100" value="0"
+                 style="flex:1;min-width:80px;"
+                 oninput="onProfileBgSlider(this.value)" onchange="onProfileBgSlider(this.value)">
+          <span style="font-size:10px;white-space:nowrap;min-width:24px;">Max</span>
+          <span style="font-size:10px;white-space:nowrap;margin-left:4px;">Disk Size (mm):</span>
+          <!-- Editable numeric — synced both ways with slider -->
+          <input type="number" id="profileDiskSize" value="" min="0" max="500" step="1"
+                 placeholder="—"
+                 style="width:44px;font-size:10px;border:1px solid #aaa;padding:1px 3px;text-align:right;"
+                 oninput="onProfileDiskSizeInput(this.value)">
+          <button class="tool-btn" style="font-size:10px;padding:2px 6px;white-space:nowrap;"
+                  onclick="applyProfileBgToAllLanes()">Apply to all lanes</button>
+        </div>
+      </div>
+      <div style="padding:2px 8px;font-size:10px;color:#333;background:#f0f0f0;border-top:1px solid #d0d0d0;display:flex;justify-content:space-between;flex-shrink:0;">
+        <span>Rf: <b id="profileRf">-</b></span>
+        <span>Int: <b id="profileInt">-</b></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Panel (Analysis Table) -->
+  <div id="bottomPanel">
+    <h3>
+      <span>Analysis Table</span>
+      <span class="panel-winctrls" style="display:flex;gap:1px;align-items:center;">
+        <button title="Minimize" onclick="minimizePanel('bottom')">&#8211;</button>
+        <button id="btnMaxBottom" title="Maximize / Restore" onclick="toggleMaximizePanel('bottom')">&#9633;</button>
+        <button title="Close" onclick="toggleBottomPanel()">&times;</button>
+      </span>
+    </h3>
+    <div id="laneTabs"></div>
+    <div id="analysisTableContainer">
+      <table id="analysisTable">
+        <thead>
+          <tr>
+            <th>Lane</th>
+            <th>Band No.</th>
+            <th>Band Label</th>
+            <th>Mol. Wt.</th>
+            <th>Rel. Front (Rf)</th>
+            <th>Adj. Volume (Int)</th>
+            <th>Volume (Int)</th>
+            <th>Abs. Quant.</th>
+            <th>Rel. Quant.</th>
+            <th>Band %</th>
+            <th>Lane %</th>
+          </tr>
+        </thead>
+        <tbody id="analysisBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Status Bar -->
+  <div id="statusbar">
+    <span id="statusMode">Ready</span>
+    <span id="statusZoom">Zoom: 100%</span>
+    <span id="statusPos">X: - Y: -</span>
+    <span id="statusValue">Value: -</span>
+  </div>
+</div>
+
+<!-- Manual Lane Dialog -->
+<div class="modal-overlay hidden" id="manualLaneModal">
+  <div class="modal">
+    <div class="modal-title"><span>Manual Create Lanes</span><button onclick="closeModal('manualLaneModal')">&times;</button></div>
+    <div class="modal-body">
+      <label>Enter number of lanes:</label>
+      <input type="number" id="manualLaneCount" value="10" min="1" max="50">
+    </div>
+    <div class="modal-footer">
+      <button onclick="createManualLanes()">OK</button>
+      <button onclick="closeModal('manualLaneModal')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Band Detection Dialog -->
+<div class="modal-overlay hidden" id="bandDetectModal">
+  <div class="modal">
+    <div class="modal-title"><span>Band Detection</span><button onclick="closeModal('bandDetectModal')">&times;</button></div>
+    <div class="modal-body">
+      <label>Detection Settings</label>
+      <div class="radio-group">
+        <label style="font-size:11px;"><input type="radio" name="bandSensitivity" value="low" checked> Low (Prominent bands)</label>
+        <label style="font-size:11px;"><input type="radio" name="bandSensitivity" value="high"> High (Faint bands)</label>
+        <label style="font-size:11px;"><input type="radio" name="bandSensitivity" value="custom"> Custom:
+          <input type="range" id="customSensitivity" min="1" max="100" value="25" style="width:80px;">
+          <span id="valCustomSens">25</span>
+        </label>
+      </div>
+      <label>Apply To</label>
+      <div class="radio-group">
+        <label style="font-size:11px;"><input type="radio" name="bandApplyTo" value="all" checked> All Lanes</label>
+        <label style="font-size:11px;"><input type="radio" name="bandApplyTo" value="single"> Lane: <select id="bandApplyLane" style="width:50px;"></select></label>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button onclick="detectBands()">Detect</button>
+      <button onclick="closeModal('bandDetectModal')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Standard Curve Dialog -->
+<div class="modal-overlay hidden" id="stdCurveModal">
+  <div class="modal" style="min-width:500px;">
+    <div class="modal-title"><span>Standard Curve</span><button onclick="closeModal('stdCurveModal')">&times;</button></div>
+    <div class="modal-body">
+      <canvas id="stdCurveCanvas" width="460" height="300" style="border:1px solid #c0c0c0;background:white;width:100%;"></canvas>
+      <div style="margin-top:8px;font-size:11px;">
+        <span>R² = <span id="stdR2">-</span></span> &nbsp;
+        <span>Equation: <span id="stdEq">-</span></span>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button onclick="closeModal('stdCurveModal')">Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// STATE
+// ============================================================
+// Make state global for debugging/testing
+var state = {
+  image: null,           // original Image object
+  imageData: null,       // original pixel data (Uint8ClampedArray)
+  adjustedData: null,    // brightness/contrast adjusted pixel data
+  width: 0,
+  height: 0,
+  zoom: 1,
+  mode: 'lanes',         // 'lanes' | 'bands'
+  lanes: [],             // [{x, width, label}]
+  frame: { x: 0, y: 0, w: 0, h: 0 },  // analysis frame
+  bands: {},             // { laneIndex: [{y, height, label}] }
+  ladderType: '',
+  ladderLane: -1,
+  ladderSizes: [],
+  mwCalibration: null,   // {slope, intercept} for log(MW) vs Rf
+  normMethod: 'none',
+  normRefLane: 0,
+  bgMethod: 'none',
+  bgRadius: 10,
+  profileLane: 0,
+  selectedLane: -1,
+  selectedBand: -1,
+  dragging: null,        // {type, index, startX, startY, ...}
+  undoStack: [],
+  redoStack: [],
+  analysisResults: [],
+  brightness: 0,
+  contrast: 0,
+  invert: false,
+};
+
+// Ladder databases
+const LADDERS = {
+  precision_plus_dual: { type: 'protein', unit: 'kDa', sizes: [250, 150, 100, 75, 50, 37, 25, 20, 15, 10] },
+  precision_plus_unstained: { type: 'protein', unit: 'kDa', sizes: [250, 150, 100, 75, 50, 37, 25, 20, 15, 10] },
+  broad_range: { type: 'protein', unit: 'kDa', sizes: [200, 116.25, 97.4, 66.2, 45, 31, 21.5, 14.4, 6.5] },
+  pageruler: { type: 'protein', unit: 'kDa', sizes: [180, 130, 100, 70, 55, 40, 35, 25, 15, 10] },
+  seeblue_plus2: { type: 'protein', unit: 'kDa', sizes: [198, 98, 62, 49, 38, 28, 17, 14, 6, 3] },
+  '1kb_neb': { type: 'dna', unit: 'bp', sizes: [10000, 8000, 6000, 5000, 4000, 3000, 2000, 1500, 1000, 500] },
+  '100bp_neb': { type: 'dna', unit: 'bp', sizes: [1517, 1200, 1000, 900, 800, 700, 600, 500, 400, 300, 200, 100] },
+  '1kb_plus': { type: 'dna', unit: 'bp', sizes: [15000, 10000, 8000, 7000, 6000, 5000, 4000, 3000, 2000, 1500, 1000, 850, 650, 500, 400, 300, 200, 100] },
+  lambda_hind3: { type: 'dna', unit: 'bp', sizes: [23130, 9416, 6557, 4361, 2322, 2027, 564] },
+};
+
+// ============================================================
+// CANVAS REFS
+// ============================================================
+const gelCanvas = document.getElementById('gelCanvas');
+const gelCtx = gelCanvas.getContext('2d', { willReadFrequently: true });
+const overlayCanvas = document.getElementById('overlayCanvas');
+const overlayCtx = overlayCanvas.getContext('2d');
+const interactionCanvas = document.getElementById('interactionCanvas');
+const interCtx = interactionCanvas.getContext('2d');
+const profileCanvas = document.getElementById('profileCanvas');
+const profileCtx = profileCanvas.getContext('2d');
+
+// ============================================================
+// FILE UPLOAD
+// ============================================================
+function handleFileUpload(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    const img = new Image();
+    img.onload = function() {
+      state.image = img;
+      state.width = img.width;
+      state.height = img.height;
+      initCanvas(img);
+      document.getElementById('uploadOverlay').classList.add('hidden');
+      document.getElementById('canvas-container').style.display = 'inline-block';
+      showLaneTools();
+      zoomFit();
+      initBgSlider(); // initialize blue-fill on slider
+      updateStatus('Image loaded: ' + file.name);
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function initCanvas(img) {
+  gelCanvas.width = img.width;
+  gelCanvas.height = img.height;
+  overlayCanvas.width = img.width;
+  overlayCanvas.height = img.height;
+  interactionCanvas.width = img.width;
+  interactionCanvas.height = img.height;
+  gelCtx.drawImage(img, 0, 0);
+  state.imageData = gelCtx.getImageData(0, 0, img.width, img.height);
+  state.adjustedData = new ImageData(new Uint8ClampedArray(state.imageData.data), img.width, img.height);
+  // Default frame = full image
+  state.frame = { x: 0, y: 0, w: img.width, h: img.height };
+  state.lanes = [];
+  state.bands = {};
+  applyImageAdjustments();
+}
+
+// ============================================================
+// IMAGE ADJUSTMENTS
+// ============================================================
+function applyImageAdjustments() {
+  if (!state.imageData) return;
+  const b = parseInt(document.getElementById('adjBrightness').value);
+  const c = parseInt(document.getElementById('adjContrast').value);
+  const inv = document.getElementById('adjInvert').checked;
+  state.brightness = b;
+  state.contrast = c;
+  state.invert = inv;
+  document.getElementById('valBrightness').textContent = b;
+  document.getElementById('valContrast').textContent = c;
+
+  const src = state.imageData.data;
+  const dst = state.adjustedData.data;
+  const factor = (259 * (c + 255)) / (255 * (259 - c));
+
+  for (let i = 0; i < src.length; i += 4) {
+    for (let ch = 0; ch < 3; ch++) {
+      let val = src[i + ch];
+      // contrast
+      val = factor * (val - 128) + 128;
+      // brightness
+      val += b;
+      // invert
+      if (inv) val = 255 - val;
+      dst[i + ch] = Math.max(0, Math.min(255, val));
+    }
+    dst[i + 3] = src[i + 3]; // alpha
+  }
+  gelCtx.putImageData(state.adjustedData, 0, 0);
+}
+
+function resetAdjustments() {
+  document.getElementById('adjBrightness').value = 0;
+  document.getElementById('adjContrast').value = 0;
+  document.getElementById('adjInvert').checked = false;
+  applyImageAdjustments();
+}
+
+// ============================================================
+// ZOOM
+// ============================================================
+function setZoom(z) {
+  state.zoom = Math.max(0.1, Math.min(5, z));
+  const container = document.getElementById('canvas-container');
+  container.style.transform = `scale(${state.zoom})`;
+  container.style.transformOrigin = 'center center';
+  document.getElementById('statusZoom').textContent = `Zoom: ${Math.round(state.zoom * 100)}%`;
+}
+function zoomIn() { setZoom(state.zoom * 1.25); }
+function zoomOut() { setZoom(state.zoom / 1.25); }
+function zoomFit() {
+  if (!state.image) return;
+  const ws = document.getElementById('workspace');
+  const zx = (ws.clientWidth - 40) / state.width;
+  const zy = (ws.clientHeight - 40) / state.height;
+  setZoom(Math.min(zx, zy, 1));
+}
+
+// ============================================================
+// MODE / UI
+// ============================================================
+function setMode(mode) {
+  state.mode = mode;
+  document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+  if (mode === 'lanes') {
+    document.getElementById('btnLanes').classList.add('active');
+    showLaneTools();
+  }
+}
+
+function showLaneTools() {
+  document.getElementById('sectionLaneFinder').style.display = '';
+  document.getElementById('sectionBandFinder').style.display = '';
+  document.getElementById('sectionNormalization').style.display = '';
+  document.getElementById('sectionMW').style.display = '';
+  document.getElementById('sectionBgSubtraction').style.display = '';
+}
+
+function toggleRightPanel() {
+  const p = document.getElementById('rightPanel');
+  p.classList.toggle('open');
+  if (p.classList.contains('open')) {
+    document.getElementById('btnProfile').classList.add('active');
+    resizeProfileCanvas();
+    drawProfile();
+  } else {
+    document.getElementById('btnProfile').classList.remove('active');
+  }
+}
+
+function toggleBottomPanel() {
+  const p = document.getElementById('bottomPanel');
+  p.classList.toggle('open');
+  if (p.classList.contains('open')) {
+    document.getElementById('btnAnalysis').classList.add('active');
+    updateAnalysisTable();
+  } else {
+    document.getElementById('btnAnalysis').classList.remove('active');
+  }
+}
+
+function toggleView(what) {
+  if (what === 'adjustments') {
+    const s = document.getElementById('sectionImageAdj');
+    s.style.display = s.style.display === 'none' ? '' : 'none';
+  }
+}
+
+function updateStatus(msg) {
+  document.getElementById('statusMode').textContent = msg;
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.add('hidden');
+}
+
+// ============================================================
+// LANE MANAGEMENT
+// ============================================================
+function showManualLaneDialog() {
+  document.getElementById('manualLaneModal').classList.remove('hidden');
+}
+
+function createManualLanes() {
+  const n = parseInt(document.getElementById('manualLaneCount').value) || 10;
+  saveUndo();
+  const f = state.frame;
+  const laneW = f.w / n;
+  state.lanes = [];
+  for (let i = 0; i < n; i++) {
+    state.lanes.push({
+      x: f.x + i * laneW,
+      width: laneW,
+      label: String(i + 1),
+    });
+  }
+  state.bands = {};
+  closeModal('manualLaneModal');
+  drawOverlay();
+  updateLaneSelectors();
+  updateStatus(`Created ${n} lanes`);
+}
+
+function autoDetectLanes() {
+  if (!state.imageData) return;
+  saveUndo();
+  const data = state.adjustedData.data;
+  const imgW = state.width;
+  const imgH = state.height;
+
+  // ── Step 1: Compute full-image column and row average profiles ──────────
+  const colProfile = new Float64Array(imgW);
+  const rowProfile = new Float64Array(imgH);
+  for (let y = 0; y < imgH; y++) {
+    for (let x = 0; x < imgW; x++) {
+      const idx = (y * imgW + x) * 4;
+      const v = (data[idx] + data[idx+1] + data[idx+2]) / 3;
+      colProfile[x] += v;
+      rowProfile[y] += v;
+    }
+  }
+  for (let x = 0; x < imgW; x++) colProfile[x] /= imgH;
+  for (let y = 0; y < imgH; y++) rowProfile[y] /= imgW;
+
+  // ── Step 2: Find horizontal (X) gel extent ──────────────────────────────
+  // Gel images have: white outer frame → dark scanner border → gel content
+  // Use two thresholds: "clearly bright" (white border) and "clearly dark" (scanner BG)
+  const colSmooth = gaussianSmooth1D(colProfile, 4);
+  const BRIGHT = 100; // white outer frame has avg > 100
+  const DARK   = 50;  // scanner black border has avg < 50
+
+  // From left: skip white frame pixels, then skip dark border pixels → gel starts here
+  let gelX0 = 0;
+  while (gelX0 < imgW * 0.4 && colSmooth[gelX0] > BRIGHT) gelX0++; // skip white outer frame
+  while (gelX0 < imgW * 0.4 && colSmooth[gelX0] < DARK)   gelX0++; // skip dark scanner border
+  // If no clear dark border found, fall back to first bright column from left
+  if (gelX0 >= imgW * 0.4) {
+    gelX0 = 0;
+    while (gelX0 < imgW * 0.4 && colSmooth[gelX0] < 40) gelX0++;
+  }
+
+  // From right: same
+  let gelX1 = imgW - 1;
+  while (gelX1 > imgW * 0.6 && colSmooth[gelX1] > BRIGHT) gelX1--;
+  while (gelX1 > imgW * 0.6 && colSmooth[gelX1] < DARK)   gelX1--;
+  if (gelX1 <= imgW * 0.6) {
+    gelX1 = imgW - 1;
+    while (gelX1 > imgW * 0.6 && colSmooth[gelX1] < 40) gelX1--;
+  }
+
+  // Extra 3% inward margin on each X side — clears dark↔gel transition zone
+  const hExtraMargin = Math.max(5, Math.floor((gelX1 - gelX0) * 0.03));
+  gelX0 += hExtraMargin;
+  gelX1 -= hExtraMargin;
+
+  // ── Step 3: Find vertical (Y) gel extent ────────────────────────────────
+  const rowSmooth = gaussianSmooth1D(rowProfile, 4);
+  const DARK_R = 50;  // same threshold for rows
+
+  // Top: skip white frame, then skip dark scanner border → gel starts here
+  let gelY0 = 0;
+  while (gelY0 < imgH * 0.4 && rowSmooth[gelY0] > BRIGHT)  gelY0++;
+  while (gelY0 < imgH * 0.4 && rowSmooth[gelY0] < DARK_R)  gelY0++;
+  if (gelY0 >= imgH * 0.4) { gelY0 = 0; while (gelY0 < imgH*0.4 && rowSmooth[gelY0] < 50) gelY0++; }
+
+  // Bottom: same — gel ends before the bottom dark scanner border
+  let gelY1 = imgH - 1;
+  while (gelY1 > imgH * 0.6 && rowSmooth[gelY1] > BRIGHT)  gelY1--;
+  while (gelY1 > imgH * 0.6 && rowSmooth[gelY1] < DARK_R)  gelY1--;
+  if (gelY1 <= imgH * 0.6) { gelY1 = imgH-1; while (gelY1 > imgH*0.6 && rowSmooth[gelY1] < 50) gelY1--; }
+
+  // Save raw gel top before comb margin so we can scan the well area
+  const gelY0raw = gelY0;
+
+  // Skip comb/well area for the frame top (~12% of gel height)
+  const vTopMargin = Math.max(8, Math.floor((gelY1 - gelY0) * 0.12));
+  gelY0 += vTopMargin;
+  // Small bottom margin (2%)
+  const vBotMargin = Math.max(3, Math.floor((gelY1 - gelY0) * 0.02));
+  gelY1 -= vBotMargin;
+
+  let gelW = gelX1 - gelX0;
+  let gelH = gelY1 - gelY0;
+
+  // ── Step 4a: PRIMARY — Well/comb area lane detection ─────────────────────
+  // The comb sits above the gel. Wells = bright spaces (sample loaded), comb walls = dark.
+  // Scanning this area gives sharper, more reliable lane boundaries than the running gel.
+  let wellBoundaries = null;
+  const combH = gelY0 - gelY0raw; // height of comb/well region
+  if (combH >= 8) {
+    // Use the middle 60% of the comb height (avoid top noise and bottom gel transition)
+    const combY0 = gelY0raw + Math.floor(combH * 0.2);
+    const combY1 = gelY0raw + Math.floor(combH * 0.8);
+    const combProfile = new Float64Array(gelW);
+    for (let y = combY0; y <= combY1; y++) {
+      for (let xi = 0; xi < gelW; xi++) {
+        const idx = (y * imgW + gelX0 + xi) * 4;
+        combProfile[xi] += (data[idx] + data[idx+1] + data[idx+2]) / 3;
+      }
+    }
+    const nCombRows = combY1 - combY0 + 1;
+    for (let xi = 0; xi < gelW; xi++) combProfile[xi] /= nCombRows;
+
+    // Smooth lightly — well boundaries are sharp
+    const combSmooth = gaussianSmooth1D(combProfile, Math.max(2, gelW / 120));
+
+    // Find valleys (dark comb walls between bright wells)
+    const combMinLaneW = Math.max(15, gelW / 22);
+    // Well spacing ≈ gelW / N_lanes. Use gelW/11 so we can detect up to 12 lanes
+    // but keep spurious close double-valleys from the same comb wall from being picked.
+    const combValleySep = Math.max(50, gelW / 11);
+    const combValleys = [];
+    for (let i = 2; i < combSmooth.length - 2; i++) {
+      if (combSmooth[i] < combSmooth[i-1] && combSmooth[i] < combSmooth[i+1] &&
+          combSmooth[i] < combSmooth[i-2] && combSmooth[i] < combSmooth[i+2]) {
+        let lp = combSmooth[i], rp = combSmooth[i];
+        for (let j = i-1; j >= Math.max(0, i - Math.round(combMinLaneW)); j--) lp = Math.max(lp, combSmooth[j]);
+        for (let j = i+1; j <= Math.min(combSmooth.length-1, i + Math.round(combMinLaneW)); j++) rp = Math.max(rp, combSmooth[j]);
+        combValleys.push({ pos: i, depth: combSmooth[i], prominence: Math.min(lp, rp) - combSmooth[i] });
+      }
+    }
+    combValleys.sort((a, b) => b.prominence - a.prominence);
+    const selComb = [];
+    for (const v of combValleys) {
+      if (selComb.every(sv => Math.abs(sv.pos - v.pos) > combValleySep)) selComb.push(v);
+      if (selComb.length >= 30) break;
+    }
+    selComb.sort((a, b) => a.pos - b.pos);
+
+    // ── Strip outer comb walls ────────────────────────────────────────────────
+    // The comb has outer walls at both gel edges. These are detected as valleys
+    // but should NOT become lane boundaries — they define the frame edges instead.
+    // Strategy: use median inter-valley spacing as the expected well width, then:
+    //   • If first segment ≥ 90 % of medInterW → outer left wall → trim frame left
+    //   • If last  segment > 1.05× medInterW   → frame extends past last well  → trim right
+    if (selComb.length >= 4) {
+      const interSpacings = selComb.slice(1).map((v, i) => v.pos - selComb[i].pos);
+      interSpacings.sort((a, b) => a - b);
+      const medInterW = interSpacings[Math.floor(interSpacings.length / 2)];
+
+      // Left outer wall: first segment is the gap from gelX0 to first valley
+      const firstSegW = selComb[0].pos;
+      if (firstSegW >= medInterW * 0.9 && selComb.length > 3) {
+        // Shift frame left edge inward to this valley; remove valley from list
+        gelX0 += firstSegW;
+        gelW  -= firstSegW;
+        gelX1  = gelX0 + gelW;
+        const offset = firstSegW;
+        selComb.shift();
+        for (const v of selComb) v.pos -= offset;
+      }
+
+      // Right outer wall: last segment extends beyond the last well
+      const lastSegW = gelW - selComb[selComb.length - 1].pos;
+      if (lastSegW > medInterW * 1.05) {
+        // Trim frame right edge to last_valley + medInterW
+        gelW  = Math.round(selComb[selComb.length - 1].pos + medInterW);
+        gelX1 = gelX0 + gelW;
+      }
+      gelH = gelY1 - gelY0; // refresh (unchanged but keeps gelH consistent)
+    }
+
+    // Accept well-based detection if we found ≥ 3 valleys creating consistent lanes
+    if (selComb.length >= 3) {
+      const bnd = [0, ...selComb.map(v => v.pos), gelW];
+      const widths = [];
+      for (let i = 0; i < bnd.length - 1; i++) widths.push(bnd[i+1] - bnd[i]);
+      const medW = widths.slice().sort((a,b) => a-b)[Math.floor(widths.length/2)];
+      // Only use if lanes are reasonably consistent (no lane < 55% or > 3× median)
+      if (widths.every(w => w >= medW * 0.55 && w <= medW * 3.0)) {
+        wellBoundaries = bnd;
+      }
+    }
+  }
+
+  // ── Step 4b: FALLBACK — Gel running area valley detection ────────────────
+  let finalBoundaries;
+  if (wellBoundaries) {
+    finalBoundaries = wellBoundaries;
+  } else {
+    const gelColProfile = new Float64Array(gelW);
+    for (let y = gelY0; y <= gelY1; y++) {
+      for (let xi = 0; xi < gelW; xi++) {
+        const idx = (y * imgW + gelX0 + xi) * 4;
+        gelColProfile[xi] += (data[idx] + data[idx+1] + data[idx+2]) / 3;
+      }
+    }
+    for (let xi = 0; xi < gelW; xi++) gelColProfile[xi] /= (gelY1 - gelY0 + 1);
+
+    const minLaneW  = Math.max(20, gelW / 25);
+    const valleySep = Math.max(30, gelW / 18);
+    const smoothed  = gaussianSmooth1D(gelColProfile, Math.max(5, gelW / 60));
+    const allValleys = [];
+    for (let i = 2; i < smoothed.length - 2; i++) {
+      if (smoothed[i] < smoothed[i-1] && smoothed[i] < smoothed[i+1] &&
+          smoothed[i] < smoothed[i-2] && smoothed[i] < smoothed[i+2]) {
+        let lp = smoothed[i], rp = smoothed[i];
+        for (let j = i-1; j >= Math.max(0, i-Math.round(minLaneW)); j--) lp = Math.max(lp, smoothed[j]);
+        for (let j = i+1; j <= Math.min(smoothed.length-1, i+Math.round(minLaneW)); j++) rp = Math.max(rp, smoothed[j]);
+        allValleys.push({ pos: i, depth: smoothed[i], prominence: Math.min(lp, rp) - smoothed[i] });
+      }
+    }
+    allValleys.sort((a, b) => b.prominence - a.prominence);
+    const selected = [];
+    for (const v of allValleys) {
+      if (selected.every(sv => Math.abs(sv.pos - v.pos) > valleySep)) selected.push(v);
+      if (selected.length >= 30) break;
+    }
+    selected.sort((a, b) => a.pos - b.pos);
+    finalBoundaries = [0, ...selected.map(v => v.pos), gelW];
+  }
+
+  // ── Step 5: Build lanes from final boundaries ────────────────────────────
+  const minAcceptW = Math.max(15, gelW / 30);
+  state.lanes = [];
+  for (let i = 0; i < finalBoundaries.length - 1; i++) {
+    const lw = finalBoundaries[i+1] - finalBoundaries[i];
+    if (lw >= minAcceptW) {
+      state.lanes.push({ x: gelX0 + finalBoundaries[i], width: lw, label: String(state.lanes.length + 1) });
+    }
+  }
+
+  // Update frame to the detected gel area
+  state.frame = { x: gelX0, y: gelY0, w: gelW, h: gelH };
+
+  state.bands = {};
+  drawOverlay();
+  updateLaneSelectors();
+  updateStatus(`Auto-detected ${state.lanes.length} lanes`);
+}
+
+function addLane() {
+  saveUndo();
+  const f = state.frame;
+  if (state.lanes.length === 0) {
+    // First lane: create in center of frame
+    const laneW = f.w / 5;
+    state.lanes.push({
+      x: f.x + (f.w - laneW) / 2,
+      width: laneW,
+      label: '1',
+    });
+  } else {
+    const last = state.lanes[state.lanes.length - 1];
+    const newX = last.x + last.width;
+    // Don't add beyond frame right edge
+    const laneW = Math.min(last.width, f.x + f.w - newX);
+    if (laneW < 5) {
+      updateStatus('No room to add lane. Resize frame or adjust existing lanes.');
+      state.undoStack.pop();
+      return;
+    }
+    state.lanes.push({
+      x: newX,
+      width: laneW,
+      label: String(state.lanes.length + 1),
+    });
+  }
+  drawOverlay();
+  updateLaneSelectors();
+  updateStatus(`Lane ${state.lanes.length} added`);
+}
+
+function deleteLane() {
+  if (state.lanes.length === 0) return;
+  saveUndo();
+  if (state.selectedLane >= 0 && state.selectedLane < state.lanes.length) {
+    state.lanes.splice(state.selectedLane, 1);
+    delete state.bands[state.selectedLane];
+    // Renumber
+    for (let i = 0; i < state.lanes.length; i++) {
+      state.lanes[i].label = String(i + 1);
+    }
+    // Reindex bands
+    const newBands = {};
+    Object.keys(state.bands).forEach(k => {
+      const ki = parseInt(k);
+      if (ki > state.selectedLane) {
+        newBands[ki - 1] = state.bands[ki];
+      } else if (ki < state.selectedLane) {
+        newBands[ki] = state.bands[ki];
+      }
+    });
+    state.bands = newBands;
+    state.selectedLane = -1;
+  } else {
+    state.lanes.pop();
+  }
+  drawOverlay();
+  updateLaneSelectors();
+}
+
+function updateLaneWidth(val) {
+  const w = parseInt(val) || 30;
+  saveUndo();
+  state.lanes.forEach(lane => { lane.width = w; });
+  // Re-center lanes
+  if (state.lanes.length > 0) {
+    const totalW = w * state.lanes.length;
+    const startX = state.frame.x + (state.frame.w - totalW) / 2;
+    state.lanes.forEach((lane, i) => { lane.x = startX + i * w; });
+  }
+  drawOverlay();
+}
+
+function adjustFrame() {
+  updateStatus('Drag frame corners or edges to adjust. Drag inside to move.');
+  state.mode = 'adjustFrame';
+}
+
+function resizeFrame() {
+  updateStatus('Drag frame corners or edges to resize.');
+  state.mode = 'adjustFrame';
+}
+
+// ============================================================
+// BAND MANAGEMENT
+// ============================================================
+function showBandDetectionDialog() {
+  // Populate lane selector
+  const sel = document.getElementById('bandApplyLane');
+  sel.innerHTML = '';
+  state.lanes.forEach((lane, i) => {
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = lane.label;
+    sel.appendChild(opt);
+  });
+  document.getElementById('bandDetectModal').classList.remove('hidden');
+}
+
+function detectBands() {
+  saveUndo();
+  const sensRadio = document.querySelector('input[name="bandSensitivity"]:checked').value;
+  let threshold;
+  if (sensRadio === 'low') threshold = 0.25;       // prominent bands only
+  else if (sensRadio === 'high') threshold = 0.04;  // catches faint bands
+  else {
+    // slider 1=insensitive (threshold=0.5), 100=very sensitive (threshold=0.01)
+    const sliderVal = parseInt(document.getElementById('customSensitivity').value);
+    threshold = 0.5 * Math.pow(0.02, (sliderVal - 1) / 99);
+  }
+
+  const applyTo = document.querySelector('input[name="bandApplyTo"]:checked').value;
+  const singleLane = parseInt(document.getElementById('bandApplyLane').value);
+
+  const laneIndices = applyTo === 'all'
+    ? state.lanes.map((_, i) => i)
+    : [singleLane];
+
+  laneIndices.forEach(li => {
+    state.bands[li] = detectBandsInLane(li, threshold);
+  });
+
+  closeModal('bandDetectModal');
+  drawOverlay();
+  computeAnalysis();
+  updateAnalysisTable();
+  updateStatus(`Detected bands in ${laneIndices.length} lane(s)`);
+}
+
+function detectBandsInLane(laneIndex, threshold) {
+  const lane = state.lanes[laneIndex];
+  if (!lane) return [];
+  const f = state.frame;
+  const data = state.adjustedData.data;
+  const imgW = state.width;
+
+  const lx = Math.max(0, Math.round(lane.x));
+  const lw = Math.max(1, Math.min(Math.round(lane.width), imgW - lx));
+  const frameH = Math.round(f.h);
+
+  // Build raw grayscale profile averaged across lane width
+  const raw = new Float64Array(frameH);
+  for (let y = 0; y < frameH; y++) {
+    let sum = 0, count = 0;
+    for (let x = lx; x < lx + lw; x++) {
+      const idx = ((Math.round(f.y) + y) * imgW + x) * 4;
+      sum += (data[idx] + data[idx+1] + data[idx+2]) / 3;
+      count++;
+    }
+    raw[y] = count > 0 ? sum / count : 0;
+  }
+
+  // Auto-detect image polarity: dark bands on light BG vs light bands on dark BG
+  // Measure top/bottom edge average vs interior average
+  const edgeN = Math.max(3, Math.floor(frameH * 0.05));
+  const edgeAvg = (average(Array.from(raw.slice(0, edgeN))) + average(Array.from(raw.slice(frameH - edgeN)))) / 2;
+  const midAvg = average(Array.from(raw.slice(Math.floor(frameH*0.2), Math.floor(frameH*0.8))));
+  // If background is bright (edgeAvg > midAvg) → dark bands → invert for peak finding
+  // If background is dark (edgeAvg < midAvg) → bright bands → use as-is
+  const needsInvert = edgeAvg > midAvg || (average(Array.from(raw)) > 128);
+  const signal = new Float64Array(frameH);
+  for (let i = 0; i < frameH; i++) {
+    signal[i] = needsInvert ? 255 - raw[i] : raw[i];
+  }
+
+  // Smooth lightly — preserve individual band peaks
+  const sigma = Math.max(1.0, frameH / 400);
+  const smoothed = gaussianSmooth1D(signal, sigma);
+
+  // Local baseline: use a NARROW rolling minimum so closely-spaced bands aren't merged
+  // baseRadius ≈ half the expected minimum band spacing
+  const baseRadius = Math.max(6, Math.floor(frameH / 20));
+  const baseline = new Float64Array(frameH);
+  for (let i = 0; i < frameH; i++) {
+    let minVal = Infinity;
+    for (let j = Math.max(0, i - baseRadius); j <= Math.min(frameH-1, i + baseRadius); j++) {
+      if (smoothed[j] < minVal) minVal = smoothed[j];
+    }
+    baseline[i] = minVal;
+  }
+
+  // Signal above local baseline
+  const aboveBase = new Float64Array(frameH);
+  for (let i = 0; i < frameH; i++) {
+    aboveBase[i] = Math.max(0, smoothed[i] - baseline[i]);
+  }
+
+  const maxSignal = Math.max(...aboveBase);
+  if (maxSignal < 0.5) return [];
+
+  // Noise floor: 50th percentile of above-baseline (more sensitive than 60th)
+  const sorted = Float64Array.from(aboveBase).sort();
+  const noiseFloor = sorted[Math.floor(frameH * 0.5)];
+
+  // Threshold: fraction of max signal, at least 1.5× noise floor
+  const peakThreshold = Math.max(maxSignal * threshold, noiseFloor * 1.5);
+
+  // Minimum separation between distinct peaks — allow closely spaced bands
+  const minPeakSep = Math.max(3, Math.floor(frameH / 60));
+
+  const bands = [];
+  let inPeak = false, peakStart = 0, peakMax = 0, peakMaxY = 0;
+
+  for (let y = 0; y <= frameH; y++) {
+    const val = y < frameH ? aboveBase[y] : 0;
+    if (val > peakThreshold) {
+      if (!inPeak) {
+        inPeak = true;
+        peakStart = y;
+        peakMax = val;
+        peakMaxY = y;
+      } else if (val > peakMax) {
+        peakMax = val;
+        peakMaxY = y;
+      }
+    } else if (inPeak) {
+      inPeak = false;
+      const peakEnd = y;
+      const bandH = peakEnd - peakStart;
+      if (bandH >= 2 && peakMax > peakThreshold) {
+        // Add padding around the peak so the box captures the full band shape
+        const pad = Math.max(2, Math.floor(bandH * 0.3));
+        const boxTop = Math.max(0, peakStart - pad);
+        const boxBot = Math.min(frameH, peakEnd + pad);
+        const boxH = boxBot - boxTop;
+
+        // Check minimum distance from last band to avoid duplicates
+        if (bands.length === 0 || (boxTop - (bands[bands.length-1].y - f.y + bands[bands.length-1].height)) > minPeakSep * 0.5) {
+          bands.push({
+            y: Math.round(f.y + boxTop),
+            height: Math.max(4, boxH),
+            centerY: Math.round(f.y + peakMaxY),
+            label: '',
+            intensity: peakMax,
+            rawIntensity: raw[peakMaxY],
+          });
+        }
+      }
+    }
+  }
+
+  return bands;
+}
+
+function addBandManual() {
+  if (state.selectedLane < 0) {
+    updateStatus('Select a lane first by clicking on it');
+    return;
+  }
+  state.mode = 'addBand';
+  updateStatus('Click on the gel to add a band');
+}
+
+function deleteBand() {
+  if (state.selectedLane < 0 || state.selectedBand < 0) {
+    updateStatus('Select a band first');
+    return;
+  }
+  saveUndo();
+  const bands = state.bands[state.selectedLane];
+  if (bands) {
+    bands.splice(state.selectedBand, 1);
+  }
+  state.selectedBand = -1;
+  drawOverlay();
+  computeAnalysis();
+}
+
+function adjustBands() {
+  // Open profile panel if not already open — adjustments happen there
+  const panel = document.getElementById('rightPanel');
+  if (!panel.classList.contains('open')) toggleRightPanel();
+  // Switch profile to current selected lane
+  if (state.selectedLane >= 0) {
+    state.profileLane = state.selectedLane;
+    drawProfile();
+  }
+  state.mode = 'adjustBands';
+  updateStatus('Drag band edges in the Lane Profile chart or directly on the gel image');
+}
+
+// ============================================================
+// DRAWING OVERLAY
+// ============================================================
+function drawOverlay() {
+  overlayCtx.clearRect(0, 0, state.width, state.height);
+  if (!state.image) return;
+
+  const f = state.frame;
+
+  // Always draw frame (even without lanes)
+  overlayCtx.strokeStyle = 'red';
+  overlayCtx.lineWidth = 2;
+  overlayCtx.setLineDash([]);
+  overlayCtx.strokeRect(f.x, f.y, f.w, f.h);
+
+  // Frame corner handles (always visible)
+  drawHandle(f.x, f.y, 'red');
+  drawHandle(f.x + f.w, f.y, 'red');
+  drawHandle(f.x, f.y + f.h, 'red');
+  drawHandle(f.x + f.w, f.y + f.h, 'red');
+
+  // Frame edge midpoint handles
+  drawHandle(f.x + f.w / 2, f.y, '#c00');
+  drawHandle(f.x + f.w / 2, f.y + f.h, '#c00');
+  drawHandle(f.x, f.y + f.h / 2, '#c00');
+  drawHandle(f.x + f.w, f.y + f.h / 2, '#c00');
+
+  // Dim area outside frame
+  overlayCtx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+  // top
+  overlayCtx.fillRect(0, 0, state.width, f.y);
+  // bottom
+  overlayCtx.fillRect(0, f.y + f.h, state.width, state.height - f.y - f.h);
+  // left
+  overlayCtx.fillRect(0, f.y, f.x, f.h);
+  // right
+  overlayCtx.fillRect(f.x + f.w, f.y, state.width - f.x - f.w, f.h);
+
+  // Draw lanes
+  state.lanes.forEach((lane, i) => {
+    const isSelected = (i === state.selectedLane);
+    overlayCtx.strokeStyle = isSelected ? '#ffff00' : 'rgba(0, 100, 255, 0.8)';
+    overlayCtx.lineWidth = isSelected ? 2.5 : 1;
+    overlayCtx.setLineDash([]);
+    overlayCtx.strokeRect(lane.x, f.y, lane.width, f.h);
+
+    // Lane number label
+    overlayCtx.fillStyle = isSelected ? '#ffff00' : 'red';
+    overlayCtx.font = 'bold 14px sans-serif';
+    overlayCtx.textAlign = 'center';
+    overlayCtx.fillText(lane.label, lane.x + lane.width / 2, f.y - 6);
+
+    // Small drag handle at top of each lane (middle)
+    if (isSelected) {
+      overlayCtx.fillStyle = 'rgba(255,255,0,0.8)';
+      overlayCtx.fillRect(lane.x + lane.width / 2 - 6, f.y + 2, 12, 6);
+    }
+  });
+
+  // Draw bands
+  Object.keys(state.bands).forEach(laneIdx => {
+    const li = parseInt(laneIdx);
+    const lane = state.lanes[li];
+    if (!lane) return;
+    const bands = state.bands[li];
+    bands.forEach((band, bi) => {
+      const isSelected = (li === state.selectedLane && bi === state.selectedBand);
+      overlayCtx.strokeStyle = isSelected ? '#ffff00' : 'rgba(255, 0, 255, 0.7)';
+      overlayCtx.lineWidth = isSelected ? 2 : 1;
+      overlayCtx.setLineDash([4, 2]);
+      overlayCtx.strokeRect(lane.x + 1, band.y, lane.width - 2, band.height);
+
+      // Band label
+      if (band.label) {
+        overlayCtx.fillStyle = isSelected ? '#ffff00' : 'magenta';
+        overlayCtx.font = '10px sans-serif';
+        overlayCtx.textAlign = 'left';
+        overlayCtx.setLineDash([]);
+        overlayCtx.fillText(band.label, lane.x + lane.width + 2, band.y + band.height / 2 + 3);
+      }
+    });
+  });
+
+  overlayCtx.setLineDash([]);
+}
+
+function drawHandle(x, y, color) {
+  overlayCtx.fillStyle = color || 'red';
+  overlayCtx.fillRect(x - 4, y - 4, 8, 8);
+  overlayCtx.strokeStyle = 'white';
+  overlayCtx.lineWidth = 1;
+  overlayCtx.strokeRect(x - 4, y - 4, 8, 8);
+}
+
+// ============================================================
+// MOUSE INTERACTION
+// ============================================================
+interactionCanvas.addEventListener('mousedown', onMouseDown);
+interactionCanvas.addEventListener('mousemove', onMouseMove);
+interactionCanvas.addEventListener('mouseup', onMouseUp);
+interactionCanvas.addEventListener('wheel', onWheel);
+document.addEventListener('mouseup', onMouseUp); // catch mouseup even if cursor leaves canvas
+
+function getCanvasPos(e) {
+  const rect = interactionCanvas.getBoundingClientRect();
+  const scaleX = state.width / rect.width;
+  const scaleY = state.height / rect.height;
+  return {
+    x: (e.clientX - rect.left) * scaleX,
+    y: (e.clientY - rect.top) * scaleY,
+  };
+}
+
+// Hit-test helpers
+const HIT_RADIUS = 8; // pixels tolerance for handles/edges
+
+function hitTestFrameHandles(pos) {
+  const f = state.frame;
+  const handles = [
+    { hx: f.x,           hy: f.y,           type: 'tl', cursor: 'nwse-resize' },
+    { hx: f.x + f.w,     hy: f.y,           type: 'tr', cursor: 'nesw-resize' },
+    { hx: f.x,           hy: f.y + f.h,     type: 'bl', cursor: 'nesw-resize' },
+    { hx: f.x + f.w,     hy: f.y + f.h,     type: 'br', cursor: 'nwse-resize' },
+    { hx: f.x + f.w / 2, hy: f.y,           type: 'tm', cursor: 'ns-resize' },
+    { hx: f.x + f.w / 2, hy: f.y + f.h,     type: 'bm', cursor: 'ns-resize' },
+    { hx: f.x,           hy: f.y + f.h / 2, type: 'ml', cursor: 'ew-resize' },
+    { hx: f.x + f.w,     hy: f.y + f.h / 2, type: 'mr', cursor: 'ew-resize' },
+  ];
+  for (const h of handles) {
+    if (Math.abs(pos.x - h.hx) < HIT_RADIUS && Math.abs(pos.y - h.hy) < HIT_RADIUS) {
+      return h;
+    }
+  }
+  return null;
+}
+
+function hitTestFrameEdges(pos) {
+  const f = state.frame;
+  // Top edge
+  if (pos.x > f.x + HIT_RADIUS && pos.x < f.x + f.w - HIT_RADIUS && Math.abs(pos.y - f.y) < HIT_RADIUS)
+    return { type: 'top', cursor: 'ns-resize' };
+  // Bottom edge
+  if (pos.x > f.x + HIT_RADIUS && pos.x < f.x + f.w - HIT_RADIUS && Math.abs(pos.y - (f.y + f.h)) < HIT_RADIUS)
+    return { type: 'bottom', cursor: 'ns-resize' };
+  // Left edge
+  if (pos.y > f.y + HIT_RADIUS && pos.y < f.y + f.h - HIT_RADIUS && Math.abs(pos.x - f.x) < HIT_RADIUS)
+    return { type: 'left', cursor: 'ew-resize' };
+  // Right edge
+  if (pos.y > f.y + HIT_RADIUS && pos.y < f.y + f.h - HIT_RADIUS && Math.abs(pos.x - (f.x + f.w)) < HIT_RADIUS)
+    return { type: 'right', cursor: 'ew-resize' };
+  return null;
+}
+
+function hitTestFrameInterior(pos) {
+  const f = state.frame;
+  return pos.x > f.x + HIT_RADIUS && pos.x < f.x + f.w - HIT_RADIUS &&
+         pos.y > f.y + HIT_RADIUS && pos.y < f.y + f.h - HIT_RADIUS;
+}
+
+function hitTestLaneBoundaries(pos) {
+  const f = state.frame;
+  if (pos.y < f.y - 15 || pos.y > f.y + f.h + 5) return null;
+  for (let i = 0; i < state.lanes.length; i++) {
+    const lane = state.lanes[i];
+    const leftX = lane.x;
+    const rightX = lane.x + lane.width;
+    // Left boundary (but not if it's also the adjacent lane's right — prefer the shared boundary)
+    if (Math.abs(pos.x - leftX) < HIT_RADIUS) {
+      return { laneIndex: i, side: 'left', cursor: 'col-resize' };
+    }
+    // Right boundary
+    if (Math.abs(pos.x - rightX) < HIT_RADIUS) {
+      return { laneIndex: i, side: 'right', cursor: 'col-resize' };
+    }
+  }
+  return null;
+}
+
+function hitTestBandBoundaries(pos) {
+  for (const laneIdx of Object.keys(state.bands)) {
+    const li = parseInt(laneIdx);
+    const lane = state.lanes[li];
+    if (!lane) continue;
+    if (pos.x < lane.x - 2 || pos.x > lane.x + lane.width + 2) continue;
+    const bands = state.bands[li];
+    for (let bi = 0; bi < bands.length; bi++) {
+      const band = bands[bi];
+      if (Math.abs(pos.y - band.y) < 5) return { laneIndex: li, bandIndex: bi, side: 'top', cursor: 'row-resize' };
+      if (Math.abs(pos.y - (band.y + band.height)) < 5) return { laneIndex: li, bandIndex: bi, side: 'bottom', cursor: 'row-resize' };
+    }
+  }
+  return null;
+}
+
+function hitTestLaneInterior(pos) {
+  const f = state.frame;
+  for (let i = 0; i < state.lanes.length; i++) {
+    const lane = state.lanes[i];
+    if (pos.x >= lane.x + 3 && pos.x <= lane.x + lane.width - 3 && pos.y >= f.y && pos.y <= f.y + f.h) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function onMouseDown(e) {
+  if (!state.image) return;
+  e.preventDefault();
+  const pos = getCanvasPos(e);
+  const f = state.frame;
+
+  // Add band mode — highest priority
+  if (state.mode === 'addBand' && state.selectedLane >= 0) {
+    saveUndo();
+    if (!state.bands[state.selectedLane]) state.bands[state.selectedLane] = [];
+    state.bands[state.selectedLane].push({
+      y: pos.y - 5,
+      height: 10,
+      centerY: pos.y,
+      label: '',
+      intensity: 0,
+    });
+    state.bands[state.selectedLane].sort((a, b) => a.y - b.y);
+    state.mode = 'lanes';
+    drawOverlay();
+    computeAnalysis();
+    updateStatus('Band added. Click + Add for more, or click a lane to select.');
+    return;
+  }
+
+  // 1) Frame corner handles (always active)
+  const fHandle = hitTestFrameHandles(pos);
+  if (fHandle) {
+    saveUndo();
+    state.dragging = { type: 'frameHandle', handleType: fHandle.type, origFrame: { ...f }, origLanes: JSON.parse(JSON.stringify(state.lanes)) };
+    return;
+  }
+
+  // 2) Frame edges (always active)
+  const fEdge = hitTestFrameEdges(pos);
+  if (fEdge) {
+    saveUndo();
+    state.dragging = { type: 'frameEdge', edgeType: fEdge.type, origFrame: { ...f }, origLanes: JSON.parse(JSON.stringify(state.lanes)) };
+    return;
+  }
+
+  // 3) Band boundaries
+  const bandHit = hitTestBandBoundaries(pos);
+  if (bandHit) {
+    saveUndo();
+    state.selectedLane = bandHit.laneIndex;
+    state.selectedBand = bandHit.bandIndex;
+    state.dragging = { type: 'bandBoundary', ...bandHit, startY: pos.y };
+    drawOverlay();
+    return;
+  }
+
+  // 4) Lane boundaries
+  const laneHit = hitTestLaneBoundaries(pos);
+  if (laneHit) {
+    saveUndo();
+    state.dragging = { type: 'laneBoundary', ...laneHit, startX: pos.x };
+    return;
+  }
+
+  // 5) Click inside a lane — select it, or start dragging the whole lane
+  const laneIdx = hitTestLaneInterior(pos);
+  if (laneIdx >= 0) {
+    state.selectedLane = laneIdx;
+    state.selectedBand = -1;
+    // Check if clicking on a band
+    const bands = state.bands[laneIdx] || [];
+    for (let bi = 0; bi < bands.length; bi++) {
+      if (pos.y >= bands[bi].y && pos.y <= bands[bi].y + bands[bi].height) {
+        state.selectedBand = bi;
+        break;
+      }
+    }
+    state.profileLane = laneIdx;
+    // Start drag for moving entire lane
+    saveUndo();
+    state.dragging = { type: 'laneMove', laneIndex: laneIdx, startX: pos.x, origX: state.lanes[laneIdx].x };
+    drawOverlay();
+    drawProfile();
+    document.getElementById('profileLaneNum').textContent = state.lanes[laneIdx].label;
+    return;
+  }
+
+  // 6) Click inside frame but outside any lane — drag entire frame + lanes
+  if (hitTestFrameInterior(pos)) {
+    saveUndo();
+    state.dragging = {
+      type: 'frameMove', startX: pos.x, startY: pos.y,
+      origFrame: { ...f },
+      origLanes: JSON.parse(JSON.stringify(state.lanes)),
+      origBands: JSON.parse(JSON.stringify(state.bands)),
+    };
+    return;
+  }
+
+  // 7) Click outside everything — deselect
+  state.selectedLane = -1;
+  state.selectedBand = -1;
+  drawOverlay();
+}
+
+function onMouseMove(e) {
+  if (!state.image) return;
+  const pos = getCanvasPos(e);
+  document.getElementById('statusPos').textContent = `X: ${Math.round(pos.x)} Y: ${Math.round(pos.y)}`;
+
+  // Show pixel value
+  if (state.adjustedData && pos.x >= 0 && pos.y >= 0 && pos.x < state.width && pos.y < state.height) {
+    const idx = (Math.floor(pos.y) * state.width + Math.floor(pos.x)) * 4;
+    const val = Math.round((state.adjustedData.data[idx] + state.adjustedData.data[idx+1] + state.adjustedData.data[idx+2]) / 3);
+    document.getElementById('statusValue').textContent = `Value: ${val}`;
+  }
+
+  // If not dragging, update cursor
+  if (!state.dragging) {
+    let cursor = 'crosshair';
+    if (state.mode === 'addBand') { cursor = 'cell'; }
+    else {
+      const fh = hitTestFrameHandles(pos);
+      if (fh) { cursor = fh.cursor; }
+      else {
+        const fe = hitTestFrameEdges(pos);
+        if (fe) { cursor = fe.cursor; }
+        else {
+          const bh = hitTestBandBoundaries(pos);
+          if (bh) { cursor = bh.cursor; }
+          else {
+            const lh = hitTestLaneBoundaries(pos);
+            if (lh) { cursor = lh.cursor; }
+            else if (hitTestLaneInterior(pos) >= 0) { cursor = 'grab'; }
+            else if (hitTestFrameInterior(pos)) { cursor = 'move'; }
+          }
+        }
+      }
+    }
+    interactionCanvas.style.cursor = cursor;
+    return;
+  }
+
+  // Handle dragging
+  const d = state.dragging;
+
+  if (d.type === 'frameHandle') {
+    const of = d.origFrame;
+    const ht = d.handleType;
+    const MIN_SIZE = 20;
+    const f = state.frame;
+    let newX = f.x, newY = f.y, newW = f.w, newH = f.h;
+
+    // Corner handles
+    if (ht === 'tl') {
+      newX = Math.min(pos.x, of.x + of.w - MIN_SIZE);
+      newY = Math.min(pos.y, of.y + of.h - MIN_SIZE);
+      newW = of.x + of.w - newX;
+      newH = of.y + of.h - newY;
+    } else if (ht === 'tr') {
+      newY = Math.min(pos.y, of.y + of.h - MIN_SIZE);
+      newW = Math.max(MIN_SIZE, pos.x - of.x);
+      newH = of.y + of.h - newY;
+      newX = of.x;
+    } else if (ht === 'bl') {
+      newX = Math.min(pos.x, of.x + of.w - MIN_SIZE);
+      newW = of.x + of.w - newX;
+      newH = Math.max(MIN_SIZE, pos.y - of.y);
+      newY = of.y;
+    } else if (ht === 'br') {
+      newW = Math.max(MIN_SIZE, pos.x - of.x);
+      newH = Math.max(MIN_SIZE, pos.y - of.y);
+      newX = of.x;
+      newY = of.y;
+    }
+    // Mid-edge handles
+    else if (ht === 'tm') {
+      newY = Math.min(pos.y, of.y + of.h - MIN_SIZE);
+      newH = of.y + of.h - newY;
+      newX = of.x; newW = of.w;
+    } else if (ht === 'bm') {
+      newH = Math.max(MIN_SIZE, pos.y - of.y);
+      newX = of.x; newY = of.y; newW = of.w;
+    } else if (ht === 'ml') {
+      newX = Math.min(pos.x, of.x + of.w - MIN_SIZE);
+      newW = of.x + of.w - newX;
+      newY = of.y; newH = of.h;
+    } else if (ht === 'mr') {
+      newW = Math.max(MIN_SIZE, pos.x - of.x);
+      newX = of.x; newY = of.y; newH = of.h;
+    }
+
+    // Apply with proportional lane scaling
+    const scaleX = newW / of.w;
+    const scaleY = newH / of.h;
+    state.frame = { x: newX, y: newY, w: newW, h: newH };
+
+    // Scale lanes proportionally
+    if (d.origLanes.length > 0) {
+      d.origLanes.forEach((origLane, i) => {
+        if (state.lanes[i]) {
+          state.lanes[i].x = newX + (origLane.x - of.x) * scaleX;
+          state.lanes[i].width = origLane.width * scaleX;
+        }
+      });
+      // Scale band positions
+      Object.keys(state.bands).forEach(k => {
+        const bands = state.bands[k];
+        bands.forEach(band => {
+          // We need original band positions — store them on first move
+          if (band._origY === undefined) {
+            band._origY = band.y;
+            band._origH = band.height;
+            band._origCY = band.centerY;
+          }
+          band.y = newY + (band._origY - of.y) * scaleY;
+          band.height = band._origH * scaleY;
+          band.centerY = newY + (band._origCY - of.y) * scaleY;
+        });
+      });
+    }
+    drawOverlay();
+
+  } else if (d.type === 'frameEdge') {
+    const of = d.origFrame;
+    const MIN_SIZE = 20;
+
+    if (d.edgeType === 'top') {
+      const newY = Math.min(pos.y, of.y + of.h - MIN_SIZE);
+      state.frame.y = newY;
+      state.frame.h = of.y + of.h - newY;
+    } else if (d.edgeType === 'bottom') {
+      state.frame.h = Math.max(MIN_SIZE, pos.y - of.y);
+    } else if (d.edgeType === 'left') {
+      const newX = Math.min(pos.x, of.x + of.w - MIN_SIZE);
+      const scaleX = (of.x + of.w - newX) / of.w;
+      state.frame.x = newX;
+      state.frame.w = of.x + of.w - newX;
+      // Scale lanes
+      d.origLanes.forEach((origLane, i) => {
+        if (state.lanes[i]) {
+          state.lanes[i].x = newX + (origLane.x - of.x) * scaleX;
+          state.lanes[i].width = origLane.width * scaleX;
+        }
+      });
+    } else if (d.edgeType === 'right') {
+      const newW = Math.max(MIN_SIZE, pos.x - of.x);
+      const scaleX = newW / of.w;
+      state.frame.w = newW;
+      d.origLanes.forEach((origLane, i) => {
+        if (state.lanes[i]) {
+          state.lanes[i].x = of.x + (origLane.x - of.x) * scaleX;
+          state.lanes[i].width = origLane.width * scaleX;
+        }
+      });
+    }
+    drawOverlay();
+
+  } else if (d.type === 'frameMove') {
+    const dx = pos.x - d.startX;
+    const dy = pos.y - d.startY;
+    state.frame.x = d.origFrame.x + dx;
+    state.frame.y = d.origFrame.y + dy;
+    // Move lanes with frame
+    if (d.origLanes) {
+      d.origLanes.forEach((origLane, i) => {
+        if (state.lanes[i]) {
+          state.lanes[i].x = origLane.x + dx;
+        }
+      });
+    }
+    // Move bands with frame
+    if (d.origBands) {
+      Object.keys(d.origBands).forEach(k => {
+        const origBands = d.origBands[k];
+        const curBands = state.bands[k];
+        if (curBands) {
+          origBands.forEach((ob, bi) => {
+            if (curBands[bi]) {
+              curBands[bi].y = ob.y + dy;
+              curBands[bi].centerY = ob.centerY + dy;
+            }
+          });
+        }
+      });
+    }
+    interactionCanvas.style.cursor = 'move';
+    drawOverlay();
+
+  } else if (d.type === 'laneBoundary') {
+    const dx = pos.x - d.startX;
+    const lane = state.lanes[d.laneIndex];
+    const MIN_LANE_W = 5;
+
+    if (d.side === 'left') {
+      const newX = lane.x + dx;
+      const newW = lane.width - dx;
+      if (newW >= MIN_LANE_W) {
+        // Also adjust adjacent lane's right boundary
+        if (d.laneIndex > 0) {
+          const prevLane = state.lanes[d.laneIndex - 1];
+          const prevRight = prevLane.x + prevLane.width;
+          if (Math.abs(prevRight - lane.x) < 2) {
+            // They were touching — keep them touching
+            prevLane.width += dx;
+            if (prevLane.width < MIN_LANE_W) {
+              prevLane.width = MIN_LANE_W;
+              return; // block move
+            }
+          }
+        }
+        lane.x = newX;
+        lane.width = newW;
+      }
+    } else {
+      const newW = lane.width + dx;
+      if (newW >= MIN_LANE_W) {
+        // Adjust adjacent lane's left boundary
+        if (d.laneIndex < state.lanes.length - 1) {
+          const nextLane = state.lanes[d.laneIndex + 1];
+          if (Math.abs(nextLane.x - (lane.x + lane.width)) < 2) {
+            nextLane.x += dx;
+            nextLane.width -= dx;
+            if (nextLane.width < MIN_LANE_W) {
+              nextLane.x -= dx;
+              nextLane.width += dx;
+              return;
+            }
+          }
+        }
+        lane.width = newW;
+      }
+    }
+    d.startX = pos.x;
+    drawOverlay();
+
+  } else if (d.type === 'laneMove') {
+    const dx = pos.x - d.startX;
+    state.lanes[d.laneIndex].x = d.origX + dx;
+    interactionCanvas.style.cursor = 'grabbing';
+    drawOverlay();
+
+  } else if (d.type === 'bandBoundary') {
+    const dy = pos.y - d.startY;
+    const band = state.bands[d.laneIndex][d.bandIndex];
+    const MIN_BAND_H = 3;
+    if (d.side === 'top') {
+      const newY = band.y + dy;
+      const newH = band.height - dy;
+      if (newH >= MIN_BAND_H) {
+        band.y = newY;
+        band.height = newH;
+      }
+    } else {
+      const newH = band.height + dy;
+      if (newH >= MIN_BAND_H) {
+        band.height = newH;
+      }
+    }
+    d.startY = pos.y;
+    drawOverlay();
+  }
+}
+
+function onMouseUp(e) {
+  if (state.dragging) {
+    // Clean up temporary properties from bands
+    Object.keys(state.bands).forEach(k => {
+      state.bands[k].forEach(band => {
+        delete band._origY;
+        delete band._origH;
+        delete band._origCY;
+      });
+    });
+
+    // If it was a lane move with very small distance, treat as just a select (not a move)
+    if (state.dragging.type === 'laneMove') {
+      const movedDist = Math.abs(state.lanes[state.dragging.laneIndex].x - state.dragging.origX);
+      if (movedDist < 3) {
+        // Undo the move — it was just a click to select
+        state.lanes[state.dragging.laneIndex].x = state.dragging.origX;
+        state.undoStack.pop(); // remove the undo entry since nothing changed
+      }
+    }
+
+    state.dragging = null;
+    computeAnalysis();
+    updateAnalysisTable();
+    drawOverlay();
+  }
+}
+
+function onWheel(e) {
+  e.preventDefault();
+  if (e.deltaY < 0) zoomIn();
+  else zoomOut();
+}
+
+// ============================================================
+// LANE PROFILE
+// ============================================================
+const profileStripCanvas = document.getElementById('profileStripCanvas');
+const profileStripCtx = profileStripCanvas.getContext('2d');
+const PROFILE_MARGIN = { top: 15, right: 12, bottom: 22, left: 55 };
+
+// Store profile data for cursor interaction
+var profileData = { signal: null, bgLine: null, frameH: 0, minVal: 0, maxVal: 255 };
+var profileCursorX = -1;
+
+const STRIP_HEIGHT = 50; // visible lane-image strip height in px
+
+function resizeProfileCanvas() {
+  const panel = document.getElementById('rightPanel');
+  const w = panel.clientWidth || 480;
+  profileCanvas.width = w;
+  profileCanvas.height = Math.max(220, Math.min(340, panel.clientHeight * 0.52 || 280));
+  profileStripCanvas.width = w;
+  profileStripCanvas.height = STRIP_HEIGHT;
+}
+
+// ── Peak finder ────────────────────────────────────────────────────────────
+// Returns all local maxima with prominence >= minProm, with left/right bases
+function findAllPeaksFromSignal(signal, n, minProm) {
+  // Extra smooth to suppress noise micro-peaks
+  const s = gaussianSmooth1D(signal, Math.max(2, n / 120));
+  const peaks = [];
+  for (let i = 1; i < n - 1; i++) {
+    if (s[i] > s[i - 1] && s[i] >= s[i + 1]) {
+      // Expand left base to valley
+      let lb = i;
+      while (lb > 0 && s[lb - 1] <= s[lb]) lb--;
+      // Expand right base to valley
+      let rb = i;
+      while (rb < n - 1 && s[rb + 1] <= s[rb]) rb++;
+      const prom = s[i] - Math.max(s[lb], s[rb]);
+      if (prom >= minProm) peaks.push({ ci: i, lb, rb, height: s[i], prom });
+    }
+  }
+  return peaks;
+}
+
+function getLaneProfile(li) {
+  const lane = state.lanes[li];
+  if (!lane) return null;
+  const f = state.frame;
+  const data = state.adjustedData.data;
+  const imgW = state.width;
+  const frameH = Math.max(1, Math.round(f.h));
+  const lx = Math.max(0, Math.round(lane.x));
+  const lw = Math.max(1, Math.min(Math.round(lane.width), imgW - lx));
+
+  const raw = new Float64Array(frameH);
+  for (let y = 0; y < frameH; y++) {
+    let sum = 0, count = 0;
+    for (let x = lx; x < lx + lw; x++) {
+      const idx = ((Math.round(f.y) + y) * imgW + x) * 4;
+      sum += (data[idx] + data[idx+1] + data[idx+2]) / 3;
+      count++;
+    }
+    raw[y] = count > 0 ? sum / count : 0;
+  }
+  return { raw, frameH };
+}
+
+function computeProfileSignal(raw, frameH) {
+  // Auto-detect polarity
+  const edgeN = Math.max(3, Math.floor(frameH * 0.05));
+  const edgeAvg = (average(Array.from(raw.slice(0, edgeN))) + average(Array.from(raw.slice(frameH - edgeN)))) / 2;
+  const needsInvert = edgeAvg > 128;
+  const signal = new Float64Array(frameH);
+  for (let i = 0; i < frameH; i++) signal[i] = needsInvert ? 255 - raw[i] : raw[i];
+  return signal;
+}
+
+function drawProfile() {
+  if (!state.adjustedData || state.lanes.length === 0) return;
+  resizeProfileCanvas();
+  const cw = profileCanvas.width;
+  const ch = profileCanvas.height;
+  profileCtx.clearRect(0, 0, cw, ch);
+  profileCtx.fillStyle = 'white';
+  profileCtx.fillRect(0, 0, cw, ch);
+
+  const li = state.profileLane;
+  if (li < 0 || li >= state.lanes.length) return;
+
+  const laneLabel = state.lanes[li].label;
+  document.getElementById('profileTitle').textContent = `Lane Profile - Lane ${laneLabel}`;
+  document.getElementById('profileLaneNum').textContent = laneLabel;
+
+  const lp = getLaneProfile(li);
+  if (!lp) return;
+  const { raw, frameH } = lp;
+  const f = state.frame;
+
+  const signal = computeProfileSignal(raw, frameH);
+  const sigma = Math.max(1.5, frameH / 200);
+  const smoothed = gaussianSmooth1D(signal, sigma);
+
+  // Background for profile display
+  const profileBgSlider = parseInt(document.getElementById('profileBgSlider').value);
+  let bgLine = null;
+  const includeBg = document.getElementById('chkIncludeBg').checked;
+  if (profileBgSlider > 0) {
+    const radius = Math.max(3, Math.round(frameH * profileBgSlider / 100 * 0.5));
+    bgLine = computeBackground1D(smoothed, 'rolling_ball', radius);
+  }
+
+  // Net signal (above background)
+  const netSignal = new Float64Array(frameH);
+  for (let i = 0; i < frameH; i++) {
+    netSignal[i] = bgLine ? Math.max(0, smoothed[i] - bgLine[i]) : smoothed[i];
+  }
+
+  const scaleToFit = document.getElementById('chkScaleToFit').checked;
+  let maxVal = scaleToFit ? Math.max(...smoothed) : 255;
+  let minVal = scaleToFit ? Math.min(...smoothed) : 0;
+  const range = maxVal - minVal || 1;
+
+  // Store for cursor interaction
+  profileData = { signal: smoothed, netSignal, bgLine, frameH, minVal, maxVal, raw };
+
+  const M = PROFILE_MARGIN;
+  const pw = cw - M.left - M.right;
+  const ph = ch - M.top - M.bottom;
+
+  // Grid lines
+  profileCtx.strokeStyle = '#e0e0e0';
+  profileCtx.lineWidth = 1;
+  for (let t = 0; t <= 4; t++) {
+    const ty = M.top + (t / 4) * ph;
+    profileCtx.beginPath(); profileCtx.moveTo(M.left, ty); profileCtx.lineTo(M.left + pw, ty); profileCtx.stroke();
+  }
+  for (let t = 0; t <= 4; t++) {
+    const tx = M.left + (t / 4) * pw;
+    profileCtx.beginPath(); profileCtx.moveTo(tx, M.top); profileCtx.lineTo(tx, M.top + ph); profileCtx.stroke();
+  }
+
+  const bands = state.bands[li] || [];
+
+  // Helper: fill area under curve between two frame indices
+  function fillCurveArea(i1, i2, fillStyle) {
+    const x1 = M.left + (Math.max(0, i1) / frameH) * pw;
+    const x2 = M.left + (Math.min(frameH - 1, i2) / frameH) * pw;
+    const baseY = M.top + ph;
+    profileCtx.beginPath();
+    profileCtx.moveTo(x1, baseY);
+    for (let i = Math.max(0, i1); i <= Math.min(i2, frameH - 1); i++) {
+      const xp = M.left + (i / frameH) * pw;
+      const val = bgLine ? netSignal[i] : smoothed[i];
+      const yp = M.top + (1 - (val - minVal) / range) * ph;
+      profileCtx.lineTo(xp, yp);
+    }
+    profileCtx.lineTo(x2, baseY);
+    profileCtx.closePath();
+    profileCtx.fillStyle = fillStyle;
+    profileCtx.fill();
+  }
+
+  // 1a. Detect ALL signal peaks (regardless of state.bands) and show as pale green
+  const range_ = maxVal - minVal || 1;
+  const minProm = range_ * 0.04; // peaks must be at least 4% of range prominent
+  const allPeaks = findAllPeaksFromSignal(smoothed, frameH, minProm);
+
+  // Index confirmed band ranges for overlap check
+  const confirmedRanges = bands.map(b => ({
+    i1: Math.round((b.y - f.y)),
+    i2: Math.round((b.y + b.height - f.y))
+  }));
+
+  allPeaks.forEach(pk => {
+    const isConfirmed = confirmedRanges.some(r => pk.ci >= r.i1 && pk.ci <= r.i2);
+    if (!isConfirmed) {
+      // Unconfirmed auto-peak — pale green with dashed boundary
+      fillCurveArea(pk.lb, pk.rb, 'rgba(173, 235, 173, 0.35)');
+      const x1 = M.left + (pk.lb / frameH) * pw;
+      const x2 = M.left + (pk.rb / frameH) * pw;
+      profileCtx.strokeStyle = 'rgba(0, 160, 0, 0.35)';
+      profileCtx.lineWidth = 1;
+      profileCtx.setLineDash([2, 4]);
+      profileCtx.beginPath(); profileCtx.moveTo(x1, M.top); profileCtx.lineTo(x1, M.top + ph); profileCtx.stroke();
+      profileCtx.beginPath(); profileCtx.moveTo(x2, M.top); profileCtx.lineTo(x2, M.top + ph); profileCtx.stroke();
+      profileCtx.setLineDash([]);
+    }
+  });
+
+  // 1b. Draw confirmed band areas — solid green, draggable boundaries
+  bands.forEach((band, bi) => {
+    const i1 = Math.round(band.y - f.y);
+    const i2 = Math.round(band.y + band.height - f.y);
+    const x1 = M.left + (Math.max(0, i1) / frameH) * pw;
+    const x2 = M.left + (Math.min(frameH, i2) / frameH) * pw;
+
+    const isSelected = bi === state.selectedBand && li === state.selectedLane;
+    fillCurveArea(i1, i2, isSelected ? 'rgba(60, 190, 60, 0.65)' : 'rgba(100, 220, 100, 0.55)');
+
+    // Solid draggable boundaries
+    profileCtx.strokeStyle = isSelected ? 'rgba(0, 120, 0, 1)' : 'rgba(0, 140, 0, 0.8)';
+    profileCtx.lineWidth = isSelected ? 2 : 1.5;
+    profileCtx.setLineDash([4, 3]);
+    profileCtx.beginPath(); profileCtx.moveTo(x1, M.top); profileCtx.lineTo(x1, M.top + ph); profileCtx.stroke();
+    profileCtx.beginPath(); profileCtx.moveTo(x2, M.top); profileCtx.lineTo(x2, M.top + ph); profileCtx.stroke();
+    profileCtx.setLineDash([]);
+  });
+
+  // 2. Background line (blue, like Image Lab)
+  if (bgLine && includeBg) {
+    profileCtx.strokeStyle = 'rgba(80, 80, 200, 0.85)';
+    profileCtx.lineWidth = 1.5;
+    profileCtx.beginPath();
+    for (let i = 0; i < frameH; i++) {
+      const x = M.left + (i / frameH) * pw;
+      const y = M.top + (1 - (bgLine[i] - minVal) / range) * ph;
+      if (i === 0) profileCtx.moveTo(x, y); else profileCtx.lineTo(x, y);
+    }
+    profileCtx.stroke();
+  }
+
+  // 3. Signal curve (red)
+  profileCtx.strokeStyle = 'rgb(220, 30, 30)';
+  profileCtx.lineWidth = 1.5;
+  profileCtx.beginPath();
+  for (let i = 0; i < frameH; i++) {
+    const x = M.left + (i / frameH) * pw;
+    const val = smoothed[i];
+    const y = M.top + (1 - (val - minVal) / range) * ph;
+    if (i === 0) profileCtx.moveTo(x, y); else profileCtx.lineTo(x, y);
+  }
+  profileCtx.stroke();
+
+  // 4. Band number labels at peak
+  const identifyBy = document.getElementById('identifyBandsBy').value;
+  bands.forEach((band, bi) => {
+    const centerRf = (band.centerY - f.y) / frameH;
+    const cx = M.left + centerRf * pw;
+    // Find signal at peak
+    const pi = Math.round(centerRf * frameH);
+    const peakVal = pi >= 0 && pi < frameH ? smoothed[pi] : maxVal;
+    const cy = M.top + (1 - (peakVal - minVal) / range) * ph - 8;
+
+    let label;
+    if (identifyBy === 'mw' && band.label) label = band.label;
+    else if (identifyBy === 'label' && band.label) label = band.label;
+    else label = String(bi + 1);
+
+    profileCtx.fillStyle = '#333';
+    profileCtx.font = 'bold 10px sans-serif';
+    profileCtx.textAlign = 'center';
+    profileCtx.fillText(label, cx, Math.max(M.top + 10, cy));
+  });
+
+  // 5. Axes
+  profileCtx.strokeStyle = '#555';
+  profileCtx.lineWidth = 1.5;
+  profileCtx.beginPath();
+  profileCtx.moveTo(M.left, M.top);
+  profileCtx.lineTo(M.left, M.top + ph);
+  profileCtx.lineTo(M.left + pw, M.top + ph);
+  profileCtx.stroke();
+
+  // Y axis ticks & labels
+  const nYTicks = 4;
+  profileCtx.fillStyle = '#444';
+  profileCtx.font = '9px sans-serif';
+  for (let t = 0; t <= nYTicks; t++) {
+    const ty = M.top + (1 - t / nYTicks) * ph;
+    const val = minVal + (t / nYTicks) * range;
+    profileCtx.textAlign = 'right';
+    profileCtx.fillText(Math.round(val).toLocaleString(), M.left - 3, ty + 3);
+    profileCtx.beginPath(); profileCtx.moveTo(M.left - 3, ty); profileCtx.lineTo(M.left, ty); profileCtx.stroke();
+  }
+
+  // X axis ticks & labels (Rf)
+  for (let t = 0; t <= 4; t++) {
+    const tx = M.left + (t / 4) * pw;
+    const rf = t / 4;
+    profileCtx.textAlign = 'center';
+    profileCtx.fillText(rf.toFixed(2), tx, M.top + ph + 13);
+    profileCtx.beginPath(); profileCtx.moveTo(tx, M.top + ph); profileCtx.lineTo(tx, M.top + ph + 3); profileCtx.stroke();
+  }
+
+  // Rf label
+  profileCtx.fillStyle = '#333';
+  profileCtx.font = '10px sans-serif';
+  profileCtx.textAlign = 'center';
+  profileCtx.fillText('Rf', M.left + pw / 2, M.top + ph + 20);
+
+  // Y axis label (rotated)
+  profileCtx.save();
+  profileCtx.translate(12, M.top + ph / 2);
+  profileCtx.rotate(-Math.PI / 2);
+  profileCtx.fillStyle = '#333';
+  profileCtx.font = '10px sans-serif';
+  profileCtx.textAlign = 'center';
+  profileCtx.fillText('Intensity (AU)', 0, 0);
+  profileCtx.restore();
+
+  // 6a. Add-band mode: shade region from first click to cursor, or just show first-edge marker
+  if (profileAddBandMode) {
+    if (profileAddBandFirst !== null) {
+      const ex1 = M.left + profileAddBandFirst * pw;
+      const ex2 = profileCursorX >= M.left ? profileCursorX : ex1;
+      const exL = Math.min(ex1, ex2), exR = Math.max(ex1, ex2);
+      profileCtx.fillStyle = 'rgba(255, 180, 0, 0.18)';
+      profileCtx.fillRect(exL, M.top, exR - exL, ph);
+      // First edge marker
+      profileCtx.strokeStyle = '#e85';
+      profileCtx.lineWidth = 2;
+      profileCtx.setLineDash([5, 3]);
+      profileCtx.beginPath(); profileCtx.moveTo(ex1, M.top); profileCtx.lineTo(ex1, M.top + ph); profileCtx.stroke();
+      profileCtx.setLineDash([]);
+      // Label
+      profileCtx.fillStyle = '#e85';
+      profileCtx.font = 'bold 10px sans-serif';
+      profileCtx.textAlign = 'left';
+      profileCtx.fillText('1st edge', ex1 + 3, M.top + 14);
+    }
+    // Always show orange cursor in add mode
+    if (profileCursorX >= M.left && profileCursorX <= M.left + pw) {
+      profileCtx.strokeStyle = profileAddBandFirst !== null ? '#e85' : '#fa0';
+      profileCtx.lineWidth = 1.5;
+      profileCtx.setLineDash([4, 3]);
+      profileCtx.beginPath();
+      profileCtx.moveTo(profileCursorX, M.top);
+      profileCtx.lineTo(profileCursorX, M.top + ph);
+      profileCtx.stroke();
+      profileCtx.setLineDash([]);
+      if (profileAddBandFirst !== null) {
+        profileCtx.fillStyle = '#e85';
+        profileCtx.font = 'bold 10px sans-serif';
+        profileCtx.textAlign = 'right';
+        profileCtx.fillText('2nd edge', profileCursorX - 3, M.top + 14);
+      }
+    }
+  } else {
+    // 6b. Normal cursor line
+    if (profileCursorX >= M.left && profileCursorX <= M.left + pw) {
+      profileCtx.strokeStyle = '#555';
+      profileCtx.lineWidth = 1;
+      profileCtx.setLineDash([4, 3]);
+      profileCtx.beginPath();
+      profileCtx.moveTo(profileCursorX, M.top);
+      profileCtx.lineTo(profileCursorX, M.top + ph);
+      profileCtx.stroke();
+      profileCtx.setLineDash([]);
+    }
+  }
+
+  // 7. Draw gel strip (separate canvas below)
+  drawProfileStrip(li, frameH, cw, pw);
+}
+
+function drawProfileStrip(li, frameH, cw, pw) {
+  const M = PROFILE_MARGIN;
+  const sw = profileStripCanvas.width;
+  const sh = profileStripCanvas.height;
+  profileStripCtx.fillStyle = '#111';
+  profileStripCtx.fillRect(0, 0, sw, sh);
+
+  if (!state.adjustedData || !state.lanes[li]) return;
+
+  const f    = state.frame;
+  const lane = state.lanes[li];
+  const imgW = state.width;
+  const imgH = state.height;
+  const lx   = Math.max(0, Math.round(lane.x));
+  const lw   = Math.max(1, Math.min(Math.round(lane.width), imgW - lx));
+  const fy   = Math.max(0, Math.round(f.y));
+  const fh   = Math.max(1, frameH);
+  const srcData = state.adjustedData.data;
+
+  // Build the transposed image pixel-by-pixel into the strip.
+  // Strip X [0..pw-1]  ←→  Gel Y [fy..fy+fh-1]  (the Rf axis)
+  // Strip Y [0..sh-1]  ←→  Gel X [lx..lx+lw-1]  (lane width)
+  const stripW = Math.max(1, Math.round(pw));
+  const imgBuf = profileStripCtx.createImageData(stripW, sh);
+  const d = imgBuf.data;
+
+  for (let sx = 0; sx < stripW; sx++) {
+    const gely = Math.min(imgH - 1, Math.max(0, Math.round(fy + (sx / stripW) * fh)));
+    for (let sy = 0; sy < sh; sy++) {
+      const gelx = Math.min(imgW - 1, Math.max(0, Math.round(lx + (sy / sh) * lw)));
+      const src  = (gely * imgW + gelx) * 4;
+      const dst  = (sy * stripW + sx) * 4;
+      d[dst]     = srcData[src];
+      d[dst + 1] = srcData[src + 1];
+      d[dst + 2] = srcData[src + 2];
+      d[dst + 3] = 255;
+    }
+  }
+  profileStripCtx.putImageData(imgBuf, Math.round(M.left), 0);
+
+  // Overlay confirmed band markers (cyan rectangles)
+  const bands = state.bands[li] || [];
+  bands.forEach((band, bi) => {
+    const rf1 = Math.max(0, (band.y - f.y) / fh);
+    const rf2 = Math.min(1, (band.y + band.height - f.y) / fh);
+    const x1  = Math.round(M.left + rf1 * pw);
+    const x2  = Math.round(M.left + rf2 * pw);
+    const isSelected = bi === state.selectedBand && li === state.selectedLane;
+    profileStripCtx.strokeStyle = isSelected ? 'rgba(255, 220, 0, 1)' : 'rgba(0, 220, 255, 0.85)';
+    profileStripCtx.lineWidth = isSelected ? 2 : 1;
+    profileStripCtx.strokeRect(x1, 1, Math.max(1, x2 - x1), sh - 2);
+  });
+
+  // Overlay auto-peak markers (faint green ticks at top)
+  if (profileData.signal) {
+    const range_ = profileData.maxVal - profileData.minVal || 1;
+    const minProm = range_ * 0.04;
+    const allPeaks = findAllPeaksFromSignal(profileData.signal, fh, minProm);
+    const confirmedRanges = bands.map(b => ({ i1: Math.round(b.y - f.y), i2: Math.round(b.y + b.height - f.y) }));
+    allPeaks.forEach(pk => {
+      if (!confirmedRanges.some(r => pk.ci >= r.i1 && pk.ci <= r.i2)) {
+        const cx = Math.round(M.left + (pk.ci / fh) * pw);
+        profileStripCtx.strokeStyle = 'rgba(150, 255, 150, 0.7)';
+        profileStripCtx.lineWidth = 1;
+        profileStripCtx.beginPath();
+        profileStripCtx.moveTo(cx, 0); profileStripCtx.lineTo(cx, 6);
+        profileStripCtx.stroke();
+      }
+    });
+  }
+
+  // Yellow cursor box at hover position — matches Image Lab reference
+  if (profileCursorX >= M.left && profileCursorX <= M.left + pw) {
+    const boxW = Math.max(6, Math.round(pw / frameH * 8)); // ~8px wide box
+    const bx = Math.round(profileCursorX - boxW / 2);
+    profileStripCtx.strokeStyle = '#ffe000';
+    profileStripCtx.lineWidth = 2;
+    profileStripCtx.strokeRect(bx, 1, boxW, sh - 2);
+    // White centre line
+    profileStripCtx.strokeStyle = 'rgba(255,255,255,0.6)';
+    profileStripCtx.lineWidth = 1;
+    profileStripCtx.beginPath();
+    profileStripCtx.moveTo(profileCursorX, 0);
+    profileStripCtx.lineTo(profileCursorX, sh);
+    profileStripCtx.stroke();
+  }
+
+  // First-edge marker when in add-band mode
+  if (profileAddBandActive && profileAddBandFirst !== null) {
+    const ex = Math.round(M.left + profileAddBandFirst * pw);
+    profileStripCtx.strokeStyle = 'rgba(255, 120, 0, 0.9)';
+    profileStripCtx.lineWidth = 2;
+    profileStripCtx.setLineDash([4, 3]);
+    profileStripCtx.beginPath();
+    profileStripCtx.moveTo(ex, 0); profileStripCtx.lineTo(ex, sh);
+    profileStripCtx.stroke();
+    profileStripCtx.setLineDash([]);
+  }
+
+  // Left margin label
+  profileStripCtx.fillStyle = '#aaa';
+  profileStripCtx.font = '9px sans-serif';
+  profileStripCtx.textAlign = 'right';
+  profileStripCtx.fillText('Lane', M.left - 2, sh / 2 + 4);
+}
+
+// Profile canvas mouse interaction
+profileCanvas.addEventListener('mousemove', onProfileMouseMove);
+profileCanvas.addEventListener('mouseleave', onProfileMouseLeave);
+profileCanvas.addEventListener('mousedown', onProfileMouseDown);
+profileCanvas.addEventListener('mouseup', onProfileMouseUp);
+
+var profileDragging = null; // { type: 'bandTop'|'bandBottom', bandIndex }
+
+function onProfileMouseMove(e) {
+  const rect = profileCanvas.getBoundingClientRect();
+  const px = (e.clientX - rect.left) * (profileCanvas.width / rect.width);
+  const py = (e.clientY - rect.top) * (profileCanvas.height / rect.height);
+  const M = PROFILE_MARGIN;
+  const cw = profileCanvas.width;
+  const ch = profileCanvas.height;
+  const pw = cw - M.left - M.right;
+  const ph = ch - M.top - M.bottom;
+
+  if (px < M.left || px > M.left + pw) {
+    profileCanvas.style.cursor = 'default';
+    return;
+  }
+
+  const rf = (px - M.left) / pw;
+  const li = state.profileLane;
+  const f = state.frame;
+  const frameH = Math.max(1, Math.round(f.h));
+
+  // Show Rf and intensity
+  document.getElementById('profileRf').textContent = rf.toFixed(3);
+  if (profileData.signal) {
+    const idx = Math.round(rf * profileData.frameH);
+    const clampedIdx = Math.max(0, Math.min(profileData.frameH - 1, idx));
+    const val = profileData.signal[clampedIdx];
+    document.getElementById('profileInt').textContent = Math.round(val).toLocaleString();
+  }
+
+  // Handle dragging band boundaries from profile
+  if (profileDragging) {
+    saveUndoIfNeeded();
+    const bands = state.bands[li] || [];
+    const band = bands[profileDragging.bandIndex];
+    if (band) {
+      const newY = Math.round(f.y + rf * frameH);
+      if (profileDragging.type === 'bandTop') {
+        const newH = band.y + band.height - newY;
+        if (newH >= 3) { band.y = newY; band.height = newH; }
+      } else {
+        const newH = newY - band.y;
+        if (newH >= 3) band.height = newH;
+      }
+      band.centerY = Math.round(band.y + band.height / 2);
+      drawOverlay();
+    }
+    profileCursorX = px;
+    drawProfile();
+    return;
+  }
+
+  // Check if near a band boundary for dragging cursor
+  const bands = state.bands[li] || [];
+  let nearBoundary = false;
+  for (let bi = 0; bi < bands.length; bi++) {
+    const band = bands[bi];
+    const rf1 = (band.y - f.y) / frameH;
+    const rf2 = (band.y + band.height - f.y) / frameH;
+    const x1 = M.left + rf1 * pw;
+    const x2 = M.left + rf2 * pw;
+    if (Math.abs(px - x1) < 6 || Math.abs(px - x2) < 6) {
+      nearBoundary = true;
+      break;
+    }
+  }
+  profileCanvas.style.cursor = nearBoundary ? 'col-resize' : 'crosshair';
+
+  // Update cursor and redraw
+  profileCursorX = px;
+  drawProfile();
+}
+
+var profileUndoSaved = false;
+function saveUndoIfNeeded() {
+  if (!profileUndoSaved) { saveUndo(); profileUndoSaved = true; }
+}
+
+function onProfileMouseLeave() {
+  profileCursorX = -1;
+  document.getElementById('profileRf').textContent = '-';
+  document.getElementById('profileInt').textContent = '-';
+  drawProfile();
+}
+
+function onProfileMouseDown(e) {
+  const rect = profileCanvas.getBoundingClientRect();
+  const px = (e.clientX - rect.left) * (profileCanvas.width / rect.width);
+  const M = PROFILE_MARGIN;
+  const pw = profileCanvas.width - M.left - M.right;
+  const li = state.profileLane;
+  const f = state.frame;
+  const frameH = Math.max(1, Math.round(f.h));
+  const rf = Math.max(0, Math.min(1, (px - M.left) / pw));
+
+  // ── Add-band mode: two-click edge placement ──
+  if (profileAddBandActive) {
+    profileAddBandClick(rf);
+    drawProfile();
+    return;
+  }
+
+  const bands = state.bands[li] || [];
+  for (let bi = 0; bi < bands.length; bi++) {
+    const band = bands[bi];
+    const rf1 = (band.y - f.y) / frameH;
+    const rf2 = (band.y + band.height - f.y) / frameH;
+    const x1 = M.left + rf1 * pw;
+    const x2 = M.left + rf2 * pw;
+    if (Math.abs(px - x1) < 6) {
+      profileDragging = { type: 'bandTop', bandIndex: bi };
+      profileUndoSaved = false;
+      state.selectedLane = li; state.selectedBand = bi;
+      drawOverlay();
+      return;
+    }
+    if (Math.abs(px - x2) < 6) {
+      profileDragging = { type: 'bandBottom', bandIndex: bi };
+      profileUndoSaved = false;
+      state.selectedLane = li; state.selectedBand = bi;
+      drawOverlay();
+      return;
+    }
+    // Click inside band area to select
+    if (rf > rf1 && rf < rf2) {
+      state.selectedLane = li; state.selectedBand = bi;
+      drawOverlay(); drawProfile();
+    }
+  }
+}
+
+function onProfileMouseUp(e) {
+  if (profileDragging) {
+    profileDragging = null;
+    profileUndoSaved = false;
+    computeAnalysis();
+    updateAnalysisTable();
+    drawProfile();
+  }
+}
+
+// ── Add-band mode for the profile chart ──────────────────────────────────
+// profileAddBandActive is defined in the profileAddBandMode() function block above
+
+var profileAddBandFirst = null; // Rf of first click
+
+function profileAddBandClick(rf) {
+  const li = state.profileLane;
+  const f  = state.frame;
+  const frameH = Math.max(1, Math.round(f.h));
+
+  if (profileAddBandFirst === null) {
+    // First click — remember position, show preview
+    profileAddBandFirst = rf;
+    updateStatus(`First edge set at Rf ${rf.toFixed(3)} — click second edge to finish`);
+    return;
+  }
+
+  // Second click — create the band between the two Rf positions
+  const rf1 = Math.min(profileAddBandFirst, rf);
+  const rf2 = Math.max(profileAddBandFirst, rf);
+
+  // Require a minimum width (0.5% of frame)
+  if (rf2 - rf1 < 0.005) {
+    // User clicked almost same spot — use auto-width from nearest auto-peak
+    const ci = Math.round(rf1 * frameH);
+    if (profileData.signal) {
+      const range_ = profileData.maxVal - profileData.minVal || 1;
+      const peaks  = findAllPeaksFromSignal(profileData.signal, frameH, range_ * 0.02);
+      const near   = peaks.reduce((best, p) => Math.abs(p.ci - ci) < Math.abs(best.ci - ci) ? p : best,
+                                  peaks[0] || { ci, lb: Math.max(0, ci - 5), rb: Math.min(frameH - 1, ci + 5) });
+      profileAddBandFirst = near.lb / frameH;
+      rf = near.rb / frameH;
+    } else {
+      profileAddBandFirst = null;
+      profileAddBandMode();
+      return;
+    }
+    const r1 = Math.min(profileAddBandFirst, rf);
+    const r2 = Math.max(profileAddBandFirst, rf);
+    addBandAtRf(li, r1, r2, frameH, f);
+  } else {
+    addBandAtRf(li, rf1, rf2, frameH, f);
+  }
+
+  profileAddBandFirst = null;
+  profileAddBandMode();   // exit add-band mode after placement
+}
+
+function addBandAtRf(li, rf1, rf2, frameH, f) {
+  saveUndo();
+  if (!state.bands[li]) state.bands[li] = [];
+  const bandY  = Math.round(f.y + rf1 * frameH);
+  const bandH  = Math.max(3, Math.round((rf2 - rf1) * frameH));
+  const newBand = {
+    y:       bandY,
+    height:  bandH,
+    centerY: Math.round(bandY + bandH / 2),
+    label:   '',
+    mw:      null
+  };
+  state.bands[li].push(newBand);
+  // Sort bands top→bottom by Y
+  state.bands[li].sort((a, b) => a.y - b.y);
+  state.selectedLane = li;
+  state.selectedBand = state.bands[li].indexOf(newBand);
+  computeAnalysis();
+  updateAnalysisTable();
+  drawOverlay();
+  drawProfile();
+  updateStatus(`Band added at Rf ${rf1.toFixed(3)}–${rf2.toFixed(3)}`);
+}
+
+function deleteSelectedBandFromProfile() {
+  const li = state.profileLane;
+  const bi = state.selectedBand;
+  if (li < 0 || bi < 0 || !state.bands[li] || !state.bands[li][bi]) {
+    updateStatus('No band selected — click a green area in the profile first');
+    return;
+  }
+  saveUndo();
+  state.bands[li].splice(bi, 1);
+  state.selectedBand = -1;
+  computeAnalysis();
+  updateAnalysisTable();
+  drawOverlay();
+  drawProfile();
+  updateStatus('Band deleted');
+}
+
+function prevProfileLane() {
+  state.profileLane = Math.max(0, state.profileLane - 1);
+  drawProfile();
+}
+
+function nextProfileLane() {
+  state.profileLane = Math.min(state.lanes.length - 1, state.profileLane + 1);
+  drawProfile();
+}
+
+// ── Background slider: quadratic scale (0 → 200 mm) ──────────────────────
+// slider=0  → 0  (bg disabled, disk field blank)
+// slider=50 → 50 mm   (matches Image Lab ref: ~55 mm at mid slider)
+// slider=100→ 200 mm
+const BG_SLIDER_MAX_MM = 200;
+function sliderToDiskMm(v) {
+  if (v <= 0) return 0;
+  return Math.round(Math.pow(v / 100, 2) * BG_SLIDER_MAX_MM * 10) / 10;
+}
+function diskMmToSlider(mm) {
+  if (!mm || mm <= 0) return 0;
+  return Math.min(100, Math.max(1, Math.round(Math.sqrt(mm / BG_SLIDER_MAX_MM) * 100)));
+}
+
+function updateBgSliderFill(slider) {
+  const pct = parseFloat(slider.value) + '%';
+  slider.style.background =
+    `linear-gradient(to right, #3a7fc1 0%, #3a7fc1 ${pct}, #c8c8c8 ${pct}, #c8c8c8 100%)`;
+}
+
+function initBgSlider() {
+  const slider = document.getElementById('profileBgSlider');
+  updateBgSliderFill(slider);
+}
+
+function onProfileBgSlider(val) {
+  const slider = document.getElementById('profileBgSlider');
+  const v = parseInt(val !== undefined ? val : slider.value);
+  slider.value = v;
+  updateBgSliderFill(slider);
+  const diskEl = document.getElementById('profileDiskSize');
+  if (v === 0) {
+    diskEl.value = '';        // matches Image Lab: no value when bg is off
+    diskEl.placeholder = '—';
+  } else {
+    diskEl.value = sliderToDiskMm(v);
+    diskEl.placeholder = '';
+  }
+  drawProfile();
+}
+
+function onProfileDiskSizeInput(val) {
+  const mm = parseFloat(val);
+  const slider = document.getElementById('profileBgSlider');
+  if (!isNaN(mm) && mm > 0) {
+    slider.value = diskMmToSlider(mm);
+    updateBgSliderFill(slider);
+  } else {
+    slider.value = 0;
+    updateBgSliderFill(slider);
+  }
+  drawProfile();
+}
+
+function applyProfileBgToAllLanes() {
+  const sliderVal = parseInt(document.getElementById('profileBgSlider').value);
+  const mm = sliderToDiskMm(sliderVal);
+  if (sliderVal === 0 || mm <= 0) {
+    state.bgMethod = 'none';
+  } else {
+    state.bgMethod = 'rolling_ball';
+    // Convert mm to pixel radius using frame height as reference
+    state.bgRadius = Math.max(3, Math.round(state.frame.h * mm / 200));
+    document.getElementById('bgMethod').value = 'rolling_ball';
+    document.getElementById('bgRadius').value = state.bgRadius;
+  }
+  computeAnalysis();
+  updateAnalysisTable();
+  drawProfile();
+  updateStatus(`Background subtraction applied to all lanes (disk: ${mm > 0 ? mm + ' mm' : 'none'})`);
+}
+
+// ── Add Band from profile panel ────────────────────────────────────────────
+var profileAddBandActive = false;
+
+function profileAddBandMode() {
+  profileAddBandActive = !profileAddBandActive;
+  profileAddBandFirst = null; // always reset two-click state on toggle
+  document.querySelectorAll('[onclick="profileAddBandMode()"]').forEach(btn => {
+    btn.style.background = profileAddBandActive ? '#3a7fc1' : '';
+    btn.style.color      = profileAddBandActive ? 'white'   : '';
+    btn.textContent      = profileAddBandActive ? '✕ Cancel Add' : '+ Add Band';
+  });
+  profileCanvas.style.cursor      = profileAddBandActive ? 'crosshair' : 'default';
+  profileStripCanvas.style.cursor = profileAddBandActive ? 'crosshair' : 'crosshair';
+  if (profileAddBandActive)
+    updateStatus('Click on profile chart — 1st click = left edge, 2nd click = right edge');
+  else
+    updateStatus('Ready');
+  drawProfile();
+}
+
+// Strip canvas click → also triggers add-band placement
+profileStripCanvas.addEventListener('click', function(e) {
+  if (!profileAddBandActive) return;
+  const rect = profileStripCanvas.getBoundingClientRect();
+  const px = (e.clientX - rect.left) * (profileStripCanvas.width / rect.width);
+  const M  = PROFILE_MARGIN;
+  const pw = profileStripCanvas.width - M.left - M.right;
+  const rf = Math.max(0, Math.min(1, (px - M.left) / pw));
+  profileAddBandClick(rf);
+  drawProfile();
+});
+
+// ── Panel window controls ─────────────────────────────────────────────────
+function minimizePanel(which) {
+  const el = document.getElementById(which === 'right' ? 'rightPanel' : 'bottomPanel');
+  el.classList.remove('maximized');
+  el.classList.toggle('minimized');
+  if (which === 'right' && !el.classList.contains('minimized')) {
+    el.classList.add('open');
+    setTimeout(drawProfile, 50);
+  }
+  const btnId = which === 'right' ? 'btnMaxRight' : 'btnMaxBottom';
+  document.getElementById(btnId).textContent = '⊡';
+}
+
+function toggleMaximizePanel(which) {
+  const el = document.getElementById(which === 'right' ? 'rightPanel' : 'bottomPanel');
+  el.classList.remove('minimized');
+  const wasMax = el.classList.contains('maximized');
+  el.classList.toggle('maximized');
+  if (!wasMax) el.classList.add('open');
+  const btnId = which === 'right' ? 'btnMaxRight' : 'btnMaxBottom';
+  document.getElementById(btnId).textContent = wasMax ? '⊡' : '❐';
+  if (which === 'right') setTimeout(drawProfile, 50);
+}
+
+function restorePanel(which) {
+  const el = document.getElementById(which === 'right' ? 'rightPanel' : 'bottomPanel');
+  el.classList.remove('minimized');
+  el.classList.add('open');
+  if (which === 'right') setTimeout(drawProfile, 50);
+}
+
+// ============================================================
+// BACKGROUND SUBTRACTION
+// ============================================================
+function computeBackground1D(profile, method, radius) {
+  const n = profile.length;
+  const bg = new Float64Array(n);
+
+  if (method === 'rolling_ball') {
+    // Rolling ball: minimum in a window of size radius
+    for (let i = 0; i < n; i++) {
+      let minVal = Infinity;
+      for (let j = Math.max(0, i - radius); j <= Math.min(n - 1, i + radius); j++) {
+        if (profile[j] < minVal) minVal = profile[j];
+      }
+      bg[i] = minVal;
+    }
+    // Smooth the background
+    return gaussianSmooth1D(bg, radius / 2);
+  } else if (method === 'local_min') {
+    // Local minimum in wider windows
+    const windowSize = radius * 3;
+    for (let i = 0; i < n; i++) {
+      let minVal = Infinity;
+      for (let j = Math.max(0, i - windowSize); j <= Math.min(n - 1, i + windowSize); j++) {
+        if (profile[j] < minVal) minVal = profile[j];
+      }
+      bg[i] = minVal;
+    }
+    return gaussianSmooth1D(bg, radius);
+  } else if (method === 'lane_edges') {
+    // Average of edge pixels
+    const edgeWidth = Math.max(2, radius);
+    for (let i = 0; i < n; i++) {
+      bg[i] = (profile[Math.max(0, i)] + profile[Math.min(n-1, i)]) / 2;
+    }
+    // Simple linear interpolation from top to bottom edge average
+    const topAvg = average(profile.slice(0, edgeWidth));
+    const botAvg = average(profile.slice(n - edgeWidth));
+    for (let i = 0; i < n; i++) {
+      bg[i] = topAvg + (botAvg - topAvg) * (i / n);
+    }
+    return bg;
+  }
+  return bg;
+}
+
+function applyBackgroundSubtraction() {
+  const method = document.getElementById('bgMethod').value;
+  const radius = parseInt(document.getElementById('bgRadius').value) || 10;
+  state.bgMethod = method;
+  state.bgRadius = radius;
+  document.getElementById('valBgRadius').textContent = radius;
+  computeAnalysis();
+  updateAnalysisTable();
+  drawProfile();
+}
+
+// ============================================================
+// ANALYSIS / QUANTIFICATION
+// ============================================================
+function computeAnalysis() {
+  if (!state.adjustedData || state.lanes.length === 0) return;
+  const f = state.frame;
+  const data = state.adjustedData.data;
+  const w = state.width;
+  state.analysisResults = [];
+
+  // Compute total volumes for normalization
+  const totalLaneVolumes = [];
+  let refLaneVolume = 0;
+
+  state.lanes.forEach((lane, li) => {
+    const bands = state.bands[li] || [];
+    let laneTotal = 0;
+
+    bands.forEach((band, bi) => {
+      const volume = computeBandVolume(lane, band, data, w, f);
+      laneTotal += volume.adjusted;
+    });
+    totalLaneVolumes.push(laneTotal);
+  });
+
+  if (state.normMethod === 'reference_lane') {
+    refLaneVolume = totalLaneVolumes[state.normRefLane] || 1;
+  }
+
+  // Compute all volumes for Band % calculation
+  let grandTotal = 0;
+  const allVolumes = [];
+
+  state.lanes.forEach((lane, li) => {
+    const bands = state.bands[li] || [];
+    bands.forEach((band, bi) => {
+      const volume = computeBandVolume(lane, band, data, w, f);
+      allVolumes.push({ li, bi, volume });
+      grandTotal += volume.adjusted;
+    });
+  });
+
+  // Build results
+  state.lanes.forEach((lane, li) => {
+    const bands = state.bands[li] || [];
+    const laneTotal = totalLaneVolumes[li] || 1;
+
+    bands.forEach((band, bi) => {
+      const volume = computeBandVolume(lane, band, data, w, f);
+      const rf = (band.centerY || (band.y + band.height / 2) - f.y) / f.h;
+      let mw = 'N/A';
+      if (state.mwCalibration) {
+        const logMW = state.mwCalibration.slope * rf + state.mwCalibration.intercept;
+        mw = Math.round(Math.pow(10, logMW) * 10) / 10;
+      }
+
+      let normFactor = 1;
+      if (state.normMethod === 'total_lane') normFactor = laneTotal;
+      else if (state.normMethod === 'reference_lane') normFactor = refLaneVolume;
+      else if (state.normMethod === 'housekeeping') {
+        // Use last band in lane as housekeeping
+        const hkBand = bands[bands.length - 1];
+        if (hkBand) {
+          const hkVol = computeBandVolume(lane, hkBand, data, w, f);
+          normFactor = hkVol.adjusted || 1;
+        }
+      }
+
+      const bandPct = grandTotal > 0 ? (volume.adjusted / grandTotal * 100) : 0;
+      const lanePct = laneTotal > 0 ? (volume.adjusted / laneTotal * 100) : 0;
+
+      state.analysisResults.push({
+        lane: li + 1,
+        laneLabel: lane.label,
+        bandNo: bi + 1,
+        bandLabel: band.label || '',
+        mw: mw,
+        rf: rf.toFixed(3),
+        adjVolume: Math.round(volume.adjusted),
+        volume: Math.round(volume.raw),
+        absQuant: 'N/A',
+        relQuant: state.normMethod !== 'none' ? (volume.adjusted / normFactor).toFixed(3) : 'N/A',
+        bandPct: bandPct.toFixed(1),
+        lanePct: lanePct.toFixed(1),
+      });
+    });
+  });
+}
+
+function computeBandVolume(lane, band, data, imgWidth, frame) {
+  const lx = Math.max(0, Math.round(lane.x));
+  const lw = Math.max(1, Math.round(lane.width));
+  const frameH = Math.max(1, Math.round(frame.h));
+  const fy = Math.round(frame.y);
+
+  // Build 1D lane profile: row-averaged grayscale across lane width (same as getLaneProfile)
+  const raw1d = new Float64Array(frameH);
+  for (let y = 0; y < frameH; y++) {
+    let sum = 0, count = 0;
+    for (let x = lx; x < lx + lw && x < state.width; x++) {
+      const idx = ((fy + y) * imgWidth + x) * 4;
+      sum += (data[idx] + data[idx+1] + data[idx+2]) / 3;
+      count++;
+    }
+    raw1d[y] = count > 0 ? sum / count : 0;
+  }
+
+  // Apply polarity correction (same as computeProfileSignal)
+  const signal1d = computeProfileSignal(raw1d, frameH);
+
+  // Compute 1D background using the same algorithm as the profile chart
+  let bg1d = null;
+  if (state.bgMethod !== 'none') {
+    const radius = Math.max(3, state.bgRadius || Math.round(frameH * 0.1));
+    bg1d = computeBackground1D(signal1d, 'rolling_ball', radius);
+  }
+
+  // Band y range in frame coordinates
+  const by = Math.max(0, Math.round(band.y));
+  const bh = Math.max(1, Math.round(band.height));
+  const y0 = Math.max(0, by - fy);
+  const y1 = Math.min(frameH - 1, by + bh - 1 - fy);
+
+  let rawVolume = 0, adjVolume = 0;
+  for (let y = y0; y <= y1; y++) {
+    const sig = signal1d[y];
+    const bg = bg1d ? bg1d[y] : 0;
+    rawVolume += sig * lw;
+    adjVolume += Math.max(0, sig - bg) * lw;
+  }
+
+  return {
+    raw: Math.max(0, rawVolume),
+    adjusted: Math.max(0, adjVolume),
+  };
+}
+
+// ============================================================
+// ANALYSIS TABLE
+// ============================================================
+function updateAnalysisTable() {
+  computeAnalysis();
+  const tbody = document.getElementById('analysisBody');
+  tbody.innerHTML = '';
+
+  // Lane tabs
+  const tabsDiv = document.getElementById('laneTabs');
+  tabsDiv.innerHTML = '';
+  const allTab = document.createElement('span');
+  allTab.className = 'lane-tab active';
+  allTab.textContent = 'All Lanes';
+  allTab.onclick = () => filterTable(-1);
+  tabsDiv.appendChild(allTab);
+
+  state.lanes.forEach((lane, i) => {
+    const tab = document.createElement('span');
+    tab.className = 'lane-tab';
+    tab.textContent = `Lane ${lane.label}`;
+    tab.onclick = () => filterTable(i);
+    tabsDiv.appendChild(tab);
+  });
+
+  state.analysisResults.forEach(r => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${r.lane}</td>
+      <td>${r.bandNo}</td>
+      <td>${r.bandLabel}</td>
+      <td>${r.mw}</td>
+      <td>${r.rf}</td>
+      <td>${r.adjVolume.toLocaleString()}</td>
+      <td>${r.volume.toLocaleString()}</td>
+      <td>${r.absQuant}</td>
+      <td>${r.relQuant}</td>
+      <td>${r.bandPct}</td>
+      <td>${r.lanePct}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function filterTable(laneIdx) {
+  document.querySelectorAll('.lane-tab').forEach((t, i) => {
+    t.classList.toggle('active', i === laneIdx + 1);
+  });
+  const rows = document.getElementById('analysisBody').querySelectorAll('tr');
+  rows.forEach(row => {
+    if (laneIdx === -1) {
+      row.style.display = '';
+    } else {
+      const laneTd = row.querySelector('td');
+      row.style.display = (parseInt(laneTd.textContent) === laneIdx + 1) ? '' : 'none';
+    }
+  });
+}
+
+// ============================================================
+// MW CALIBRATION
+// ============================================================
+function onLadderTypeChange() {
+  const type = document.getElementById('ladderType').value;
+  state.ladderType = type;
+  if (LADDERS[type]) {
+    state.ladderSizes = LADDERS[type].sizes;
+  }
+}
+
+function updateLaneSelectors() {
+  ['ladderLane', 'normRefLane'].forEach(selId => {
+    const sel = document.getElementById(selId);
+    sel.innerHTML = '';
+    state.lanes.forEach((lane, i) => {
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = lane.label;
+      sel.appendChild(opt);
+    });
+  });
+}
+
+function assignLadder() {
+  state.ladderLane = parseInt(document.getElementById('ladderLane').value);
+}
+
+function calibrateMW() {
+  if (state.ladderLane < 0 || !state.ladderSizes.length) {
+    updateStatus('Select a ladder type and lane first');
+    return;
+  }
+  const bands = state.bands[state.ladderLane];
+  if (!bands || bands.length === 0) {
+    updateStatus('Detect bands in the ladder lane first');
+    return;
+  }
+
+  // Match bands to sizes (top to bottom = largest to smallest for protein, largest to smallest for DNA)
+  const sizes = [...state.ladderSizes];
+  const n = Math.min(bands.length, sizes.length);
+  const f = state.frame;
+
+  const points = [];
+  for (let i = 0; i < n; i++) {
+    const rf = ((bands[i].y + bands[i].height / 2) - f.y) / f.h;
+    points.push({ rf, logMW: Math.log10(sizes[i]) });
+  }
+
+  // Linear regression: logMW = slope * Rf + intercept
+  const regression = linearRegression(points.map(p => p.rf), points.map(p => p.logMW));
+  state.mwCalibration = regression;
+
+  // Assign MW labels to ladder bands
+  for (let i = 0; i < n; i++) {
+    const ladder = LADDERS[state.ladderType];
+    bands[i].label = `${sizes[i]} ${ladder ? ladder.unit : ''}`;
+  }
+
+  computeAnalysis();
+  updateAnalysisTable();
+  drawOverlay();
+  updateStatus(`MW calibration done (R² = ${regression.r2.toFixed(4)})`);
+}
+
+// ============================================================
+// STANDARD CURVE
+// ============================================================
+function showStandardCurve() {
+  if (!state.mwCalibration) {
+    updateStatus('Calibrate MW first');
+    return;
+  }
+  document.getElementById('stdCurveModal').classList.remove('hidden');
+  drawStandardCurve();
+}
+
+function drawStandardCurve() {
+  const canvas = document.getElementById('stdCurveCanvas');
+  const ctx = canvas.getContext('2d');
+  const cw = canvas.width;
+  const ch = canvas.height;
+  ctx.clearRect(0, 0, cw, ch);
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, cw, ch);
+
+  if (!state.mwCalibration) return;
+  const cal = state.mwCalibration;
+  const bands = state.bands[state.ladderLane] || [];
+  const f = state.frame;
+  const sizes = state.ladderSizes;
+  const n = Math.min(bands.length, sizes.length);
+
+  const margin = { top: 20, right: 20, bottom: 40, left: 60 };
+  const pw = cw - margin.left - margin.right;
+  const ph = ch - margin.top - margin.bottom;
+
+  // Data points
+  const points = [];
+  for (let i = 0; i < n; i++) {
+    const rf = ((bands[i].y + bands[i].height / 2) - f.y) / f.h;
+    points.push({ rf, logMW: Math.log10(sizes[i]) });
+  }
+
+  const minRf = 0, maxRf = 1;
+  const minLogMW = Math.min(...points.map(p => p.logMW)) - 0.2;
+  const maxLogMW = Math.max(...points.map(p => p.logMW)) + 0.2;
+
+  // Axes
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(margin.left, margin.top);
+  ctx.lineTo(margin.left, ch - margin.bottom);
+  ctx.lineTo(cw - margin.right, ch - margin.bottom);
+  ctx.stroke();
+
+  ctx.fillStyle = '#333';
+  ctx.font = '11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Rf (Relative Front)', cw / 2, ch - 5);
+  ctx.save();
+  ctx.translate(14, ch / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText('log(MW)', 0, 0);
+  ctx.restore();
+
+  // Regression line
+  ctx.strokeStyle = 'blue';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let rf = 0; rf <= 1; rf += 0.01) {
+    const logMW = cal.slope * rf + cal.intercept;
+    const x = margin.left + rf * pw;
+    const y = margin.top + (1 - (logMW - minLogMW) / (maxLogMW - minLogMW)) * ph;
+    if (rf === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Data points
+  points.forEach(p => {
+    const x = margin.left + p.rf * pw;
+    const y = margin.top + (1 - (p.logMW - minLogMW) / (maxLogMW - minLogMW)) * ph;
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'red';
+    ctx.fill();
+    ctx.strokeStyle = '#800';
+    ctx.stroke();
+  });
+
+  document.getElementById('stdR2').textContent = cal.r2.toFixed(4);
+  document.getElementById('stdEq').textContent = `log(MW) = ${cal.slope.toFixed(4)} * Rf + ${cal.intercept.toFixed(4)}`;
+}
+
+// ============================================================
+// NORMALIZATION
+// ============================================================
+function applyNormalization() {
+  state.normMethod = document.getElementById('normMethod').value;
+  const opts = document.getElementById('normOptions');
+  opts.style.display = (state.normMethod === 'reference_lane') ? '' : 'none';
+  state.normRefLane = parseInt(document.getElementById('normRefLane').value) || 0;
+  computeAnalysis();
+  updateAnalysisTable();
+}
+
+// ============================================================
+// CSV EXPORT
+// ============================================================
+function exportCSV() {
+  if (state.analysisResults.length === 0) {
+    updateStatus('No analysis data to export');
+    return;
+  }
+  const headers = ['Lane', 'Band No.', 'Band Label', 'Mol. Wt.', 'Rel. Front (Rf)', 'Adj. Volume (Int)', 'Volume (Int)', 'Abs. Quant.', 'Rel. Quant.', 'Band %', 'Lane %'];
+  const rows = state.analysisResults.map(r => [
+    r.lane, r.bandNo, r.bandLabel, r.mw, r.rf, r.adjVolume, r.volume, r.absQuant, r.relQuant, r.bandPct, r.lanePct
+  ]);
+  let csv = headers.join(',') + '\n';
+  rows.forEach(row => { csv += row.join(',') + '\n'; });
+
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'gel_analysis.csv';
+  a.click();
+  updateStatus('CSV exported');
+}
+
+// ============================================================
+// SAVE PROJECT
+// ============================================================
+function saveProject() {
+  const project = {
+    lanes: state.lanes,
+    frame: state.frame,
+    bands: state.bands,
+    ladderType: state.ladderType,
+    ladderLane: state.ladderLane,
+    mwCalibration: state.mwCalibration,
+    normMethod: state.normMethod,
+    bgMethod: state.bgMethod,
+    bgRadius: state.bgRadius,
+  };
+  const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'gel_project.json';
+  a.click();
+  updateStatus('Project saved');
+}
+
+// ============================================================
+// UNDO/REDO
+// ============================================================
+function saveUndo() {
+  state.undoStack.push({
+    lanes: JSON.parse(JSON.stringify(state.lanes)),
+    bands: JSON.parse(JSON.stringify(state.bands)),
+    frame: { ...state.frame },
+  });
+  state.redoStack = [];
+  if (state.undoStack.length > 30) state.undoStack.shift();
+}
+
+function undoAction() {
+  if (state.undoStack.length === 0) return;
+  state.redoStack.push({
+    lanes: JSON.parse(JSON.stringify(state.lanes)),
+    bands: JSON.parse(JSON.stringify(state.bands)),
+    frame: { ...state.frame },
+  });
+  const prev = state.undoStack.pop();
+  state.lanes = prev.lanes;
+  state.bands = prev.bands;
+  state.frame = prev.frame;
+  drawOverlay();
+  updateLaneSelectors();
+  updateStatus('Undo');
+}
+
+function redoAction() {
+  if (state.redoStack.length === 0) return;
+  state.undoStack.push({
+    lanes: JSON.parse(JSON.stringify(state.lanes)),
+    bands: JSON.parse(JSON.stringify(state.bands)),
+    frame: { ...state.frame },
+  });
+  const next = state.redoStack.pop();
+  state.lanes = next.lanes;
+  state.bands = next.bands;
+  state.frame = next.frame;
+  drawOverlay();
+  updateLaneSelectors();
+  updateStatus('Redo');
+}
+
+// ============================================================
+// UTILITY FUNCTIONS
+// ============================================================
+function gaussianSmooth1D(data, sigma) {
+  if (sigma <= 0) return new Float64Array(data);
+  const kSize = Math.ceil(sigma * 3) * 2 + 1;
+  const kernel = new Float64Array(kSize);
+  const mid = Math.floor(kSize / 2);
+  let sum = 0;
+  for (let i = 0; i < kSize; i++) {
+    const x = i - mid;
+    kernel[i] = Math.exp(-x * x / (2 * sigma * sigma));
+    sum += kernel[i];
+  }
+  for (let i = 0; i < kSize; i++) kernel[i] /= sum;
+
+  const result = new Float64Array(data.length);
+  for (let i = 0; i < data.length; i++) {
+    let val = 0;
+    for (let j = 0; j < kSize; j++) {
+      const idx = Math.max(0, Math.min(data.length - 1, i + j - mid));
+      val += data[idx] * kernel[j];
+    }
+    result[i] = val;
+  }
+  return result;
+}
+
+function linearRegression(x, y) {
+  const n = x.length;
+  let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0, sumY2 = 0;
+  for (let i = 0; i < n; i++) {
+    sumX += x[i];
+    sumY += y[i];
+    sumXY += x[i] * y[i];
+    sumX2 += x[i] * x[i];
+    sumY2 += y[i] * y[i];
+  }
+  const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
+  const intercept = (sumY - slope * sumX) / n;
+  const r2num = (n * sumXY - sumX * sumY);
+  const r2 = (r2num * r2num) / ((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY));
+  return { slope, intercept, r2 };
+}
+
+function average(arr) {
+  if (arr.length === 0) return 0;
+  return arr.reduce((a, b) => a + b, 0) / arr.length;
+}
+
+function showHelp() {
+  alert('GelLab - Gel Image Analysis Tool\n\nWorkflow:\n1. Open a gel image (PNG, JPEG, TIFF)\n2. Create lanes (Manual or Automatic)\n3. Adjust frame and lane boundaries\n4. Detect bands (Manual or Automatic)\n5. Calibrate MW with a ladder\n6. View Lane Profile and Analysis Table\n7. Export results as CSV\n\nTips:\n- Drag lane boundaries to adjust\n- Click a lane to select it\n- Use mouse wheel to zoom\n- Adjust brightness/contrast in sidebar');
+}
+
+// Drag and drop support
+const workspace = document.getElementById('workspace');
+workspace.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+workspace.addEventListener('drop', e => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) {
+    document.getElementById('fileInput').files = e.dataTransfer.files;
+    handleFileUpload({ target: { files: [file] } });
+  }
+});
+
+// Custom sensitivity slider
+document.getElementById('customSensitivity').addEventListener('input', function() {
+  document.getElementById('valCustomSens').textContent = this.value;
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.key === 'z') { undoAction(); e.preventDefault(); }
+  if (e.ctrlKey && e.key === 'y') { redoAction(); e.preventDefault(); }
+  if (e.key === 'Delete' && state.selectedBand >= 0) { deleteBand(); }
+  if (e.key === '+' || e.key === '=') { zoomIn(); }
+  if (e.key === '-') { zoomOut(); }
+});
+
+// Window resize handler
+window.addEventListener('resize', () => {
+  if (state.image) zoomFit();
+  if (document.getElementById('rightPanel').classList.contains('open')) {
+    resizeProfileCanvas();
+    drawProfile();
+  }
+});
+
+updateStatus('Ready - Open a gel image to begin');
+</script>
+</body>
+</html>
